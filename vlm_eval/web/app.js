@@ -6,6 +6,7 @@ const state = { history: [], jobs: [], dimensions: {}, run: null, runId: "", row
                 connections: [], activeConnection: "", canRemember: false, catalogRevision: 0,
                 categories: {}, caseSource: "built-in" };
 const pages = { overview: "评测概览", badcases: "缺陷报告", compare: "版本对比" };
+const verdictLabels = { pass: "通过", partial: "部分通过", fail: "不通过", review: "待确认" };
 const requestedRun = new URLSearchParams(location.search).get("run");
 const profiles = {
   "chat-frames": ["https://api.openai.com/v1", "发送带时间戳的截图。音画同步项保留待复审。"],
@@ -68,7 +69,8 @@ function displayName(name) {
 function renderHistory() {
   $("history-count").textContent = state.history.length;
   const items = state.history.map((run) => {
-    const button = el("button", displayName(run.label), run.id === state.runId ? "selected" : "");
+    const name = run.review_of ? "复判 · " + run.judge : displayName(run.label);
+    const button = el("button", name, run.id === state.runId ? "selected" : "");
     button.title = run.judge;
     button.addEventListener("click", () => loadRun(run.id).then(() => setView("overview")).catch((e) => notice(e.message)));
     return button;
@@ -78,7 +80,7 @@ function renderHistory() {
   for (const id of ["baseline", "candidate"]) {
     const select = $(id);
     const previous = select.value;
-    const rated = state.history.filter((run) => run.evaluated !== false);
+    const rated = state.history.filter((run) => run.evaluated !== false && !run.review_of);
     const options = rated.map((run) => new Option(displayName(run.label), run.id));
     select.replaceChildren(new Option("选择评测记录", ""), ...options);
     const defaultBaseline = state.runId.startsWith("challenge-vlm-") ? "challenge-vlm-baseline" :
@@ -224,7 +226,6 @@ function showDetail() {
   const prompt = el("details");
   prompt.append(el("summary", "生成提示词"), el("p", row.case.prompt || ""));
   details.append(prompt);
-  const verdictLabels = { pass: "通过", partial: "部分通过", fail: "失败", review: "待复审" };
   for (const [key, item] of Object.entries(row.scores || {})) {
     const entry = el("details");
     entry.open = key === row.case.focus;
@@ -254,7 +255,154 @@ function showDetail() {
   panel.append(video, save);
   const failed = row.error || state.run.evaluation_error;
   if (failed) panel.append(el("p", failed, "detail-placeholder"));
+  panel.append(reviewPanel(state.runId, state.run, row, video));
   panel.append(details);
+}
+
+function reviewSelect(values, placeholder) {
+  const select = el("select");
+  select.append(new Option(placeholder, ""), ...Object.entries(values)
+    .map(([value, name]) => new Option(name, value)));
+  return select;
+}
+
+function humanReviewForm(url, row, video) {
+  const disclosure = el("details", null, "human-review");
+  const form = el("form", null, "stack");
+  const status = el("p", "正在读取人工标注…", "field-note");
+  status.setAttribute("role", "status");
+  const verdict = reviewSelect(verdictLabels, "未判定");
+  const overall = el("label", "整条视频");
+  overall.append(verdict);
+  const scoreOptions = { 1: "1 / 5", 2: "2 / 5", 3: "3 / 5", 4: "4 / 5", 5: "5 / 5" };
+  const scoreSelects = {};
+  const scores = el("div", null, "human-scores");
+  for (const [key, title] of Object.entries(state.dimensions)) {
+    const modelScore = row.scores?.[key]?.score;
+    const label = el("label");
+    label.append(el("span", title), el("small", modelScore == null ? "裁判未打分" : "裁判 " + modelScore + " / 5"));
+    const select = reviewSelect(scoreOptions, "人工未评分");
+    scoreSelects[key] = select;
+    label.append(select);
+    scores.append(label);
+  }
+  const checks = el("details", null, "human-checks");
+  checks.append(el("summary", "逐条标注专项判据"));
+  const checkSelects = {};
+  for (const rule of row.case.criteria || []) {
+    const label = el("label", rule.check);
+    const select = reviewSelect(verdictLabels, "未判定");
+    checkSelects[rule.id] = select;
+    label.append(select);
+    checks.append(label);
+  }
+  const noteLabel = el("label", "证据或修正备注");
+  const note = el("textarea");
+  note.maxLength = 2000;
+  note.rows = 2;
+  note.placeholder = "例如 2 秒时先出现了星星，期望先出现月牙";
+  noteLabel.append(note);
+  const timestamp = el("button", "记录当前播放时间", "outline compact");
+  timestamp.type = "button";
+  const timeLabel = el("span", "未记录时间", "field-note");
+  const timeControls = el("div", null, "review-time");
+  timeControls.append(timestamp, timeLabel);
+  let evidenceTime = null;
+  function setTime(seconds) {
+    evidenceTime = seconds;
+    timeLabel.textContent = seconds == null ? "未记录时间" : seconds.toFixed(2) + "s";
+  }
+  timestamp.addEventListener("click", () => {
+    if (video.readyState) setTime(Math.round(video.currentTime * 100) / 100);
+  });
+  const save = el("button", "保存人工标注", "outline compact");
+  save.disabled = true;
+  let record;
+  form.append(overall, scores);
+  if (Object.keys(checkSelects).length) form.append(checks);
+  form.append(noteLabel, timeControls, save, status);
+  disclosure.append(el("summary", "人工判定与评分"), form);
+
+  api(url).then((result) => {
+    record = result;
+    verdict.value = result.verdict;
+    note.value = result.note;
+    for (const [key, select] of Object.entries(scoreSelects)) select.value = result.scores[key] ?? "";
+    for (const [key, select] of Object.entries(checkSelects)) select.value = result.checks[key] ?? "";
+    setTime(result.evidence_s);
+    status.textContent = result.revision ? "已保存人工标注" : "";
+    save.disabled = false;
+  }).catch((error) => { status.textContent = error.message; });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!record || save.disabled) return;
+    save.disabled = true;
+    const values = (selects, convert) => Object.fromEntries(Object.entries(selects)
+      .filter(([, select]) => select.value).map(([key, select]) => [key, convert(select.value)]));
+    try {
+      record = await api(url, "POST", { fingerprint: record.fingerprint, revision: record.revision,
+        verdict: verdict.value, scores: values(scoreSelects, Number), checks: values(checkSelects, String),
+        note: note.value, evidence_s: evidenceTime });
+      status.textContent = "已保存人工标注";
+    } catch (error) { status.textContent = error.message; }
+    finally { save.disabled = false; }
+  });
+  return disclosure;
+}
+
+function reviewPanel(runId, run, row, video) {
+  const panel = el("section", null, "review-panel");
+  const caseId = row.case.case_id;
+  const base = "/api/runs/" + runId;
+  panel.append(humanReviewForm(base + "/human-review/" + caseId, row, video));
+  const modelPanel = el("div", null, "model-review");
+  const caption = el("label", "换模型复判这条视频");
+  const select = el("select");
+  select.append(new Option("读取已保存裁判…", ""));
+  caption.append(select);
+  const start = el("button", "运行模型复判", "outline compact");
+  start.disabled = true;
+  const status = el("p", "", "field-note");
+  status.setAttribute("role", "status");
+  modelPanel.append(caption, start, status);
+  panel.append(modelPanel);
+  if (run.review_of) {
+    const original = el("button", "查看上次评测 · " + run.review_of.judge, "text-button");
+    original.addEventListener("click", () => loadRun(run.review_of.id).then(() => selectRow(run.review_of.case_id))
+      .catch((error) => notice(error.message)));
+    panel.append(original);
+  }
+  async function loadProfiles() {
+    try {
+      const { profiles } = await api("/api/connections");
+      const available = profiles.filter((profile) => !profile.key_required);
+      select.replaceChildren(new Option("选择已保存裁判", ""), ...available.map((profile) =>
+        new Option(profile.model + " · " + (profile.base_url ? new URL(profile.base_url).host : "Codex CLI"), profile.id)));
+      status.textContent = "";
+      if (!available.length) {
+        const connect = el("button", "连接裁判模型", "text-button");
+        connect.addEventListener("click", () => {
+          $("model-dialog").addEventListener("close", loadProfiles, { once: true });
+          openModel();
+        });
+        status.replaceChildren(connect);
+      }
+    } catch (error) { status.textContent = error.message; }
+  }
+  loadProfiles();
+  select.addEventListener("change", () => { start.disabled = !select.value; });
+  start.addEventListener("click", async () => {
+    if (!select.value || start.disabled) return;
+    start.disabled = select.disabled = true;
+    try {
+      const { id } = await api(base + "/model-review/" + caseId, "POST", { profile_id: select.value });
+      state.watched = id;
+      status.textContent = "已提交复判";
+      notice("模型复判已开始…");
+    } catch (error) { status.textContent = error.message; }
+    finally { start.disabled = select.disabled = false; }
+  });
+  return panel;
 }
 
 function showBadcases() {

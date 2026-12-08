@@ -254,6 +254,32 @@ class WorkspaceTests(unittest.TestCase):
                     status, data = call(root + f"/api/runs/{ident}/video/{CASE['case_id']}",
                                         headers={"Range": "bytes=0-9"})
                     self.assertEqual((status, len(data)), (206, 10))
+
+                    human_path = f"/api/runs/{ident}/human-review/{CASE['case_id']}"
+                    record = call(root + human_path)
+                    correction = {**record, "verdict": "fail", "scores": {"motion": 1},
+                                  "note": "人工复核发现漏掉一个动作", "evidence_s": 0.77}
+                    written = call(root + human_path, correction, "POST")
+                    self.assertEqual(written["revision"], 1)
+                    self.assertEqual(call(root + human_path), written)
+                    with self.assertRaises(HTTPError) as stale:
+                        call(root + human_path, correction, "POST")
+                    stale.exception.close()
+                    review_id = call(root + f"/api/runs/{ident}/model-review/{CASE['case_id']}",
+                                     {"profile_id": saved["active"]}, "POST")["id"]
+                    for _ in range(140):
+                        listing = call(root + "/api/state")
+                        if any(row["id"] == review_id for row in listing["history"]):
+                            break
+                        time.sleep(0.1)
+                    review = call(root + f"/api/runs/{review_id}")
+                    self.assertEqual(review["review_of"]["id"], ident)
+                    self.assertEqual(review["rows"][0]["case"], result["rows"][0]["case"])
+                    self.assertEqual(review["rows"][0]["video_sha256"], result["rows"][0]["video_sha256"])
+                    self.assertEqual(call(root + f"/api/runs/{review_id}/human-review/{CASE['case_id']}"), written)
+                    self.assertNotIn(correction["note"], json.dumps(model_api.requests[-1], ensure_ascii=False))
+                    self.assertEqual(call(root + f"/api/runs/{ident}"), result)
+
                     second = call(root + "/api/prepare", {"cases": cases, "generator": "text-v1"},
                                   "POST")["id"]
                     call(root + f"/api/upload/{second}/{CASE['case_id']}", fixture.read_bytes(), "PUT")

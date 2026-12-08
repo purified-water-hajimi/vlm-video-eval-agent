@@ -2,6 +2,7 @@
 
 import json
 import re
+import shutil
 import socket
 import threading
 import uuid
@@ -20,6 +21,7 @@ from .judge import JUDGE_VERSION, MAX_CLIP_BYTES
 from .machine_models import scan_machine
 from .providers import discover_models, generate_model_cases, list_endpoint_models, make_judge, verify_vision
 from .reports import compare, load_run, summarize
+from .reviews import load_review, review_path, save_review
 from .video_generation import WAN_MODEL, WanVideoGenerator, render_local
 
 WEB = Path(__file__).with_name("web")
@@ -28,6 +30,7 @@ ASSETS = {"/": ("index.html", "text/html"), "/main.css": ("main.css", "text/css"
 CHALLENGE_RUNS = (*VERSIONS, "vlm-baseline", "vlm-order-swap")
 RUN_ID = rf"(?:[a-f0-9]{{32}}|demo-baseline|demo-candidate|challenge-(?:{'|'.join(CHALLENGE_RUNS)}))"
 MEDIA_ID = r"[a-z][a-z0-9_-]{0,63}"
+REVIEW_ROUTE = rf"/api/runs/({RUN_ID})/(human-review|model-review)/({MEDIA_ID})"
 JOB_LIMIT = 24
 
 
@@ -54,6 +57,42 @@ class Workspace:
         if ident.startswith("challenge-"):
             return self.root / "challenge-cartoon" / (ident.removeprefix("challenge-") + ".json")
         return self.root / ident / "result.json"
+
+    def clip_path(self, row):
+        video = Path(row["video"]).resolve()
+        if (not video.is_relative_to(self.root) or video.suffix != ".mp4" or not video.is_file()
+                or not 0 < video.stat().st_size <= MAX_CLIP_BYTES):
+            raise FileNotFoundError("评测视频不存在或无法访问")
+        return video
+
+    def review_subject(self, ident, case_id):
+        run = load_run(self.result_path(ident))
+        row = next((row for row in run["rows"] if row["case"]["case_id"] == case_id), None)
+        if row is None:
+            raise FileNotFoundError("评测中没有这个用例")
+        return run, row["case"], self.clip_path(row)
+
+    def human_review(self, ident, case_id, data=None):
+        _, case, video = self.review_subject(ident, case_id)
+        path = review_path(self.root, case, video)
+        with self.lock:
+            return load_review(path) if data is None else save_review(path, case, data)
+
+    def model_review(self, source_id, case_id, judge):
+        source, case, video = self.review_subject(source_id, case_id)
+        ident, cases, generator = self.create_run([case], source["generator"], None)
+        videos = self.result_path(ident).parent / "videos"
+
+        def run():
+            shutil.copyfile(video, videos / f"{case_id}.mp4")
+            verify_vision(judge)
+            result = self.evaluate(cases, videos, judge, generator)
+            result["review_of"] = {"id": source_id, "case_id": case_id, "judge": source["judge"]}
+            write_json(self.result_path(ident), result)
+            return ident
+
+        self.spawn(ident, f"模型复判 · {judge.name}", run, 1)
+        return ident
 
     def create_run(self, cases, generator, category):
         cases = validate_cases(cases)
@@ -228,6 +267,7 @@ class Workspace:
             history.append({"id": ident, "label": result["generator"], "judge": result["judge"],
                             "count": len(result["rows"]), "provider": result.get("provider", "offline"),
                             "evaluated": result.get("evaluated", True),
+                            "review_of": result.get("review_of"),
                             "categories": sorted({r["case"].get("category", "general")
                                                   for r in result["rows"]})})
         with self.lock:
@@ -326,6 +366,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(space.connections.status())
             if path == "/api/cases":
                 return self.send_json(builtin_cases(parse_qs(parsed.query).get("category", ["general"])[0]))
+            review = re.fullmatch(REVIEW_ROUTE, path)
+            if review and review[2] == "human-review":
+                return self.send_json(space.human_review(review[1], review[3]))
             match = re.fullmatch(f"/api/runs/({RUN_ID})(?:/(report|video/{MEDIA_ID}))?", path)
             if match:
                 ident, action = match.groups()
@@ -338,10 +381,14 @@ class Handler(BaseHTTPRequestHandler):
                     entry = next((row for row in run["rows"] if row["case"]["case_id"] == case_id), None)
                     if not entry:
                         raise FileNotFoundError
-                    video = Path(entry["video"]).resolve()
-                    if not video.is_relative_to(space.root) or video.suffix != ".mp4":
-                        raise FileNotFoundError
-                    return self.send_video(video)
+                    return self.send_video(space.clip_path(entry))
+                for row in run["rows"]:
+                    if row["status"] == "error" and not row.get("video_ready"):
+                        try:
+                            space.clip_path(row)
+                        except FileNotFoundError:
+                            continue
+                        row["video_ready"] = True
                 return self.send_json(run)
             if path == "/api/compare":
                 query = parse_qs(parsed.query)
@@ -375,6 +422,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": True})
 
         data = self.read_json()
+        review = re.fullmatch(REVIEW_ROUTE, path)
+        if review:
+            ident, mode, case_id = review.groups()
+            if mode == "human-review":
+                return self.send_json(space.human_review(ident, case_id, data))
+            profile_id = data.get("profile_id")
+            profile = next((item for item in space.connections.status()["profiles"]
+                            if item["id"] == profile_id), None)
+            if profile is None or profile["key_required"]:
+                raise ValueError("请先保存可用的视觉裁判连接")
+            judge = judge_from({**profile, "profile_id": profile_id}, space.connections)
+            return self.send_json({"id": space.model_review(ident, case_id, judge)}, 202)
         if path == "/api/demo":
             return self.send_json({"id": space.demo()})
         if path == "/api/generate":

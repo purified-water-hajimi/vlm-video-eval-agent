@@ -76,6 +76,10 @@ VLM 容易依靠静态画面猜测时间顺序。运动与物理判据应引用�
 
 ## 人评对齐
 
+工作台的证据预览支持「人工判定与评分」。整条视频可标通过、部分通过、不通过或待确认，也可单独填写六维的 1–5 分、逐项判据、证据时间点和修正备注。保存的标注与视频哈希及原始用例绑定。同一条成片可以从「换模型复判这条视频」选择已保存的视觉裁判，生成一份带来源的独立记录，并查看相同的人工标注。
+
+批量校准仍使用命令行导出的盲评 CSV，网页标注单独保存在 `runs/workspace/human-reviews`。
+
     python -m vlm_eval export-labels candidate.json human-labels.csv
     python -m vlm_eval calibrate candidate.json human-labels.csv calibration.json
 

@@ -58,3 +58,8 @@ dialog{width:min(560px,calc(100% - 24px));max-height:calc(100vh - 24px);padding:
 .criterion-head small{color:var(--muted)}.score-list .criterion p{margin:5px 0}
 .case-picker{max-height:120px;overflow:auto;display:grid;gap:6px}.case-picker .tick{font:12px var(--mono);overflow-wrap:anywhere}
 .video-download{display:block;padding:9px 15px;color:inherit;font-size:12px;text-underline-offset:3px;border-bottom:1px solid var(--line)}
+.review-panel{display:grid;gap:10px;padding:13px 15px;border-bottom:1px solid var(--line)}
+.human-review>summary{font-weight:650}.human-review .stack{padding-top:10px}.human-review .field-note:empty,.model-review .field-note:empty{display:none}
+.human-scores{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:8px}.human-scores small{color:var(--muted);font-weight:400}
+.human-checks label{margin-top:9px;line-height:1.45}.human-review textarea{width:100%;resize:vertical;padding:8px;border:1px solid var(--line);border-radius:4px;font:inherit}
+.review-time,.model-review{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.model-review label{flex:1 1 170px}.model-review .field-note{width:100%}
