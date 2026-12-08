@@ -78,3 +78,25 @@ VLM 容易依靠静态画面猜测时间顺序。运动与物理判据应引用�
     python -m vlm_eval calibrate candidate.json human-labels.csv calibration.json
 
 评审员按同一套判据填写 human_score，并按用例将 split 设为 fit 或 holdout。同一个用例的各维度都属于同一组。导出的标注表包含视频哈希，无裁判分数，便于盲评。校准对每个至少有 3 条拟合记录的维度估计平均偏差，将校准分裁剪到 1–5。报告在留出集上计算校准前后的 MAE 和 Spearman，只有配对样本充足且分数有变化时才报告相关系数。校准结果保存在独立 JSON 中供比较。本地演示未收集真人标签。
+
+## 原创挑战用例「月球邮局的章鱼」
+
+用例要求一只八条触手、戴金黄色围巾的小章鱼，用左触手先盖紫色月牙，再用右触手盖金色星星。画面包含两条持章触手、六条卷曲触手、持续保留的印记和两次提示音。用同一份用例和专项判据盲评三条 6.5 秒短片。星云背景、鲜明撞色和贴纸式轮廓将场景定位为梦幻的游戏卡通风。 [《乱涂！彩世界》官方展示](https://www.taptap.cn/app/748842)
+
+| 版本 | 控制变量 | 独立测量 |
+| --- | --- | --- |
+| 正片 | 左月牙先盖、右星星后盖，提示音同步 | 月牙 2.00s，星星 4.50s，偏差 0ms |
+| 顺序颠倒 | 只交换两次盖章顺序。最终画面、音轨保持相同 | 月牙 4.50s，星星 2.00s，偏差 0ms |
+| 音效滞后 | 视频流逐字节相同，只把两个提示音各推迟 450ms | 月牙 2.00s，星星 4.50s，偏差 450ms |
+
+专项表有 12 项判据，覆盖指令、主体、运动、因果与接触、构图与可辨识度、音画同步。每条判据独立输出通过、部分通过、失败或待复审，记录观测时间和缺陷标签。程序按权重汇总到 1–5 分，关键项失败将该维封顶 2 分。任一判据缺证时保留已判项和加权覆盖，暂停给出该维总分。只有抽帧输入的裁判无法核对声音，音画项会待复审。报告和工作台都可查看逐条记录。
+
+工作台「新建评测」可选通用、卡通风或写实风。分类会保存到用例和报告，也会改变裁判的画风提示。选择卡通风即可加载这条章鱼挑战的内置用例。
+
+生成样片需要 Pillow 和 FFmpeg。评测和工作台本身不依赖 Pillow。默认输出到 runs/workspace/challenge-cartoon，可在工作台的「评测记录」中查看。重复生成时请指定新的目录参数。
+
+    python -m pip install Pillow
+    python -m vlm_eval challenge
+    python -m vlm_eval evaluate runs/workspace/challenge-cartoon/cases.json runs/workspace/challenge-cartoon/baseline runs/moon-post-vlm.json --provider codex-cli --model MODEL_ID --generator moon-post-baseline
+
+像素和音轨测量只给这套可控素材的印记与同步项提供独立证据。其他维度留给模型或人评。参考 TempCompass 的事件重排和 VideoArgus 的固定判据、加权和关键项限分；本仓库的场景、美术、音源和代码为独立实现。 [TempCompass 源码](https://github.com/llyx97/TempCompass/blob/main/utils/process_videos.py) · [VideoArgus 源码](https://github.com/zzzmyyzeng/VideoArgus/blob/main/evaluate.py)

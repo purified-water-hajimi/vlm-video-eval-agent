@@ -3,8 +3,10 @@
 const $ = (id) => document.getElementById(id);
 const state = { history: [], jobs: [], dimensions: {}, run: null, runId: "", row: "",
                 view: "overview", model: null, cases: [], watched: "", returnToRun: false,
-                connections: [], activeConnection: "", canRemember: false, catalogRevision: 0 };
+                connections: [], activeConnection: "", canRemember: false, catalogRevision: 0,
+                categories: {}, caseSource: "built-in" };
 const pages = { overview: "评测概览", badcases: "缺陷报告", compare: "版本对比" };
+const requestedRun = new URLSearchParams(location.search).get("run");
 const profiles = {
   "chat-frames": ["https://api.openai.com/v1", "发送带时间戳的截图。音画同步项保留待复审。"],
   "chat-video": ["https://dashscope.aliyuncs.com/compatible-mode/v1", "接口须支持 video_url 和 Base64 视频。"],
@@ -78,8 +80,10 @@ function renderHistory() {
     const previous = select.value;
     const options = state.history.map((run) => new Option(displayName(run.label), run.id));
     select.replaceChildren(new Option("选择评测记录", ""), ...options);
+    const defaultBaseline = state.runId.startsWith("challenge-vlm-") ? "challenge-vlm-baseline" :
+      state.runId.startsWith("challenge-") ? "challenge-baseline" : "demo-baseline";
     select.value = state.history.some((run) => run.id === previous) ? previous
-      : id === "baseline" ? (state.history.find((run) => run.id === "demo-baseline")?.id || "")
+      : id === "baseline" ? (state.history.find((run) => run.id === defaultBaseline)?.id || "")
         : (state.runId || "");
   }
 }
@@ -87,6 +91,10 @@ function renderHistory() {
 async function refresh() {
   const next = await api("/api/state");
   Object.assign(state, next);
+  if ($("run-category").options.length === 1 && Object.keys(state.categories).length > 1) {
+    $("run-category").replaceChildren(...Object.entries(state.categories).map(([id, name]) =>
+      new Option(name, id)));
+  }
   const job = state.jobs.find((item) => item.id === state.watched);
   if (job?.status === "running") {
     notice("正在运行 " + displayName(job.label) + (job.total ? " · " + job.done + "/" + job.total : "…"));
@@ -100,7 +108,7 @@ async function refresh() {
     setView("overview");
     notice("");
   } else if (!state.runId && state.history.length) {
-    await loadRun(state.history[0].id);
+    await loadRun(state.history.find((item) => item.id === requestedRun)?.id || state.history[0].id);
   }
   renderHistory();
 }
@@ -109,6 +117,7 @@ function itemFlag(row) {
   if (row.status === "error") return ["处理失败", "error"];
   const values = Object.values(row.scores);
   if (values.some((item) => item.score != null && item.score <= 2)) return ["低分缺陷", "bad"];
+  if (values.some((item) => item.critical_failure)) return ["关键失败", "bad"];
   if (values.some((item) => item.status === "review")) return ["待复审", "review"];
   return ["已评分", "scored"];
 }
@@ -119,7 +128,7 @@ function showMetrics() {
   const values = [
     ["用例总数", rows.length],
     ["已评分用例", successful.filter((row) => Object.values(row.scores).some((item) => item.score != null)).length],
-    ["低分缺陷用例", successful.filter((row) => itemFlag(row)[1] === "bad").length],
+    ["缺陷用例", successful.filter((row) => itemFlag(row)[1] === "bad").length],
     ["待复审用例", successful.filter((row) => Object.values(row.scores).some((item) => item.status === "review")).length],
   ];
   $("metrics").replaceChildren(...values.map(([label, value]) => {
@@ -134,7 +143,9 @@ async function loadRun(id) {
   state.run = run;
   state.runId = id;
   state.row = (run.rows.find((row) => itemFlag(row)[1] === "bad") || run.rows[0])?.case.case_id || "";
-  $("run-caption").textContent = displayName(run.generator) + " · " + run.judge;
+  const styles = [...new Set(run.rows.map((row) => state.categories[row.case.category || "general"]))]
+    .filter(Boolean).join(" / ");
+  $("run-caption").textContent = [displayName(run.generator), styles, run.judge].filter(Boolean).join(" · ");
   $("case-filter").value = "all";
   showMetrics();
   showRows();
@@ -194,24 +205,42 @@ function showDetail() {
   video.preload = "metadata";
   video.src = "/api/runs/" + state.runId + "/video/" + row.case.case_id;
   const details = el("div", null, "score-list");
+  function showSpan(evidence) {
+    const line = el("div", null, "evidence");
+    const seek = el("button", Number(evidence.start_s).toFixed(2) + "s", "timestamp");
+    seek.setAttribute("aria-label", "跳到 " + evidence.start_s + " 秒");
+    seek.addEventListener("click", () => {
+      const jump = () => { video.currentTime = evidence.start_s; };
+      if (video.readyState) jump();
+      else video.addEventListener("loadedmetadata", jump, { once: true });
+    });
+    line.append(seek, el("span", evidence.observation));
+    return line;
+  }
+  const prompt = el("details");
+  prompt.append(el("summary", "生成提示词"), el("p", row.case.prompt || ""));
+  details.append(prompt);
+  const verdictLabels = { pass: "通过", partial: "部分通过", fail: "失败", review: "待复审" };
   for (const [key, item] of Object.entries(row.scores)) {
     const entry = el("details");
     entry.open = key === row.case.focus;
     const label = el("summary", state.dimensions[key] || key);
     const score = item.score == null ? (item.status === "review" ? "待复审" : "不适用") : item.score + " / 5";
     label.append(el("b", score));
-    entry.append(label, el("p", item.reason));
-    for (const evidence of item.evidence) {
-      const line = el("div", null, "evidence");
-      const seek = el("button", Number(evidence.start_s).toFixed(2) + "s", "timestamp");
-      seek.setAttribute("aria-label", "跳到 " + evidence.start_s + " 秒");
-      seek.addEventListener("click", () => {
-        const jump = () => { video.currentTime = evidence.start_s; };
-        if (video.readyState) jump();
-        else video.addEventListener("loadedmetadata", jump, { once: true });
-      });
-      line.append(seek, el("span", evidence.observation));
-      entry.append(line);
+    entry.append(label);
+    if (item.checks) {
+      const coverage = "已判定权重 " + item.coverage.rated + "/" + item.coverage.total;
+      entry.append(el("p", coverage + (item.critical_failure ? " · 关键判据失败" : "")));
+      for (const check of item.checks) {
+        const card = el("article", null, "criterion");
+        const head = el("div", null, "criterion-head");
+        const flags = "权重 " + check.weight + (check.critical ? " · 关键项" : "");
+        head.append(el("strong", verdictLabels[check.verdict]), el("small", flags));
+        card.append(head, el("p", check.check), el("p", check.reason), ...check.evidence.map(showSpan));
+        entry.append(card);
+      }
+    } else {
+      entry.append(el("p", item.reason), ...item.evidence.map(showSpan));
     }
     details.append(entry);
   }
@@ -224,11 +253,17 @@ function showBadcases() {
   for (const row of state.run?.rows || []) {
     if (row.status !== "ok") continue;
     for (const [key, item] of Object.entries(row.scores)) {
-      if (item.score == null || item.score > 2) continue;
-      for (const tag of item.tags.length ? item.tags : ["unclassified"]) {
+      let findings = [];
+      if (item.score != null && item.score <= 2) {
+        findings = (item.tags.length ? item.tags : ["unclassified"]).map((tag) => [tag, item]);
+      } else if (item.critical_failure) {
+        findings = item.checks.filter((check) => check.critical && check.verdict === "fail")
+          .map((check) => [check.tag, { ...item, reason: check.reason, evidence: check.evidence }]);
+      }
+      for (const [tag, finding] of new Map(findings)) {
         const name = (state.dimensions[key] || key) + " / " + tag;
         if (!groups.has(name)) groups.set(name, []);
-        groups.get(name).push([row.case.case_id, item]);
+        groups.get(name).push([row.case.case_id, finding]);
       }
     }
   }
@@ -241,7 +276,8 @@ function showBadcases() {
       const entry = el("li");
       const button = el("button", id);
       button.addEventListener("click", () => { setView("overview"); $("case-filter").value = "all"; selectRow(id); });
-      entry.append(button, el("span", " · " + item.score + " / 5 · " + item.reason));
+      const grade = item.score == null ? "维度待复审" : item.score + " / 5";
+      entry.append(button, el("span", " · " + grade + " · " + item.reason));
       if (item.evidence.length) {
         entry.append(el("small", item.evidence.map((e) => e.start_s + "–" + e.end_s + "s " + e.observation).join("；")));
       }
@@ -375,10 +411,15 @@ function openModel(continueRun = false) {
   discover();
 }
 
-function updateCases(cases) {
+function updateCases(cases, source = "built-in") {
   if (!Array.isArray(cases) || cases.some((item) => !item || typeof item.case_id !== "string" ||
       typeof item.prompt !== "string" || typeof item.check !== "string")) throw new Error("用例 JSON 格式无效");
   state.cases = cases;
+  state.caseSource = source;
+  if (source === "import") {
+    const styles = [...new Set(cases.map((item) => item.category || "general"))];
+    if (styles.length === 1 && state.categories[styles[0]]) $("run-category").value = styles[0];
+  }
   $("cases-label").textContent = "查看 " + cases.length + " 条用例";
   $("case-preview").replaceChildren(...cases.slice(0, 24).map((item) => {
     const node = el("div", null, "case-line");
@@ -386,6 +427,12 @@ function updateCases(cases) {
     return node;
   }));
   updateUploads();
+}
+
+async function loadBuiltinCases() {
+  const category = $("run-category").value;
+  const cases = await api("/api/cases?category=" + encodeURIComponent(category));
+  if ($("run-category").value === category) updateCases(cases);
 }
 
 function matchedFiles() {
@@ -405,7 +452,7 @@ function updateUploads() {
 async function openRun() {
   if (!state.model || state.model.key_required) return openModel(true);
   $("selected-model-label").textContent = "裁判 · " + state.model.model;
-  if (!state.cases.length) updateCases(await api("/api/cases"));
+  if (!state.cases.length) await loadBuiltinCases();
   if (!$("run-dialog").open) $("run-dialog").showModal();
 }
 
@@ -500,7 +547,15 @@ $("model-form").addEventListener("submit", async (event) => {
   } finally { $("save-model").disabled = false; }
 });
 $("default-cases").addEventListener("click", async () => {
-  try { updateCases(await api("/api/cases")); }
+  try { await loadBuiltinCases(); }
+  catch (error) { $("run-feedback").textContent = error.message; }
+});
+$("run-category").addEventListener("change", async () => {
+  if (state.caseSource !== "built-in") {
+    $("run-feedback").textContent = "本次评测使用新的画风分类。已选用例的提示词继续保留。";
+    return;
+  }
+  try { await loadBuiltinCases(); }
   catch (error) { $("run-feedback").textContent = error.message; }
 });
 $("download-cases").addEventListener("click", () =>
@@ -508,7 +563,7 @@ $("download-cases").addEventListener("click", () =>
 $("import-cases").addEventListener("change", async (event) => {
   try {
     const [file] = event.target.files;
-    if (file) updateCases(JSON.parse((await file.text()).replace(/^\uFEFF/, "")));
+    if (file) updateCases(JSON.parse((await file.text()).replace(/^\uFEFF/, "")), "import");
   } catch (error) { $("run-feedback").textContent = error.message; }
 });
 $("videos").addEventListener("change", updateUploads);
@@ -520,8 +575,8 @@ $("generate").addEventListener("click", async () => {
   $("run-feedback").textContent = "正在生成测试用例…";
   try {
     updateCases(await api("/api/generate", "POST", {
-      topic, count: Number($("case-count").value), model: state.model,
-    }));
+      topic, count: Number($("case-count").value), model: state.model, category: $("run-category").value,
+    }), "model");
     $("run-feedback").textContent = "已生成 " + state.cases.length + " 条用例。下载清单后按 ID 准备视频。";
   } catch (error) { $("run-feedback").textContent = error.message; }
   finally { $("generate").disabled = false; $("start-run").disabled = false; }
@@ -534,7 +589,7 @@ $("run-form").addEventListener("submit", async (event) => {
   $("generate").disabled = true;
   try {
     const { id } = await api("/api/prepare", "POST", {
-      cases: matched.map(([item]) => item), generator: $("generator").value,
+      cases: matched.map(([item]) => item), generator: $("generator").value, category: $("run-category").value,
     });
     for (const [item, file] of matched) {
       $("run-feedback").textContent = "正在上传 " + file.name + "…";

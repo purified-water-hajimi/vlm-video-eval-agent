@@ -45,7 +45,7 @@
           </div>
         </div>
         <section id="badcases-panel" hidden>
-          <div class="page-head"><div><h1>缺陷报告</h1><p>按评测维度和缺陷标签汇总低分用例。</p></div><button class="outline" id="download-report">下载 Markdown ↓</button></div>
+          <div class="page-head"><div><h1>缺陷报告</h1><p>按维度和标签汇总低分与关键缺陷。</p></div><button class="outline" id="download-report">下载 Markdown ↓</button></div>
           <div id="badcases"></div>
         </section>
         <section id="compare-panel" hidden>
@@ -103,6 +103,7 @@
       <div class="dialog-head"><div><h2>新建评测</h2><p id="selected-model-label"></p></div><button type="button" class="icon-button" data-close="run-dialog" aria-label="关闭">×</button></div>
       <form id="run-form" class="stack">
         <label>生成器 / 版本<input id="generator" placeholder="例如 generator-v2" required maxlength="120"></label>
+        <label>画风分类<select id="run-category"><option value="general">通用</option></select></label>
         <fieldset><legend>测试用例</legend>
           <div class="split"><input id="topic" maxlength="1500" placeholder="输入主题，让模型生成用例" aria-label="用例主题"><input id="case-count" aria-label="生成数量" title="生成数量" type="number" min="1" max="12" value="6"><button type="button" class="outline compact" id="generate">模型生成</button></div>
           <div class="case-actions"><button type="button" id="default-cases" class="text-button">使用内置用例</button><label class="text-button import-label">导入 JSON<input type="file" id="import-cases" accept=".json,application/json"></label><button type="button" id="download-cases" class="text-button">下载用例 ↓</button></div>

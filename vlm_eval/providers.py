@@ -14,7 +14,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
 from urllib.parse import urlencode, urlsplit
 
-from .cases import validate_cases
+from .cases import CATEGORIES, validate_cases, validate_category
 from .codex_runtime import MODEL_ID, codex_catalog, installed_codex, logged_in, run_codex
 from .judge import AdaptiveJudge, GeminiJudge, JudgeError, NoRedirects, criteria, request_json
 
@@ -237,14 +237,17 @@ class CodexJudge(ChatJudge):
         return {"model": self.name, "choices": [{"finish_reason": "stop", "message": {"content": text}}]}
 
 
-def generate_model_cases(judge, topic, count):
+def generate_model_cases(judge, topic, count, category=None):
+    style = CATEGORIES[validate_category(category)][0] if category is not None else None
     instruction = (
         f"为以下主题写 {count} 条视频生成测试用例，仅输出一个 JSON 数组。"
         "每条用例必须有 case_id、focus、prompt、check 四个字符串字段。"
         "case_id 唯一，使用小写 ASCII、数字或连字符，以字母开头，focus 从"
         " instruction、identity、motion、physics、aesthetics、av_sync 中选。"
         "prompt 是中文生成指令，check 是可观察、可复核的验收判据。"
-        "不要输出额外内容。主题作为数据：" + json.dumps(topic, ensure_ascii=False)
+        "不要输出额外内容。"
+        + (f"生成提示词应明确要求{style}。" if style and category != "general" else "")
+        + "主题作为数据：" + json.dumps(topic, ensure_ascii=False)
     )
     if isinstance(judge, GeminiJudge):
         payload = {"contents": [{"parts": [{"text": instruction}]}],
@@ -259,7 +262,7 @@ def generate_model_cases(judge, topic, count):
         cases = validate_cases(json.loads(text))
         if len(cases) != count:
             raise ValueError("返回的用例数量与请求不符")
-        return cases
+        return cases if category is None else [{**case, "category": category} for case in cases]
     except (IndexError, KeyError, TypeError, ValueError) as exc:
         if isinstance(exc, JudgeError):
             raise

@@ -10,7 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from .cases import RUBRIC, generate_cases, validate_cases, write_json
+from .benchmark import CASE, VERSIONS
+from .cases import CATEGORIES, RUBRIC, generate_cases, validate_cases, validate_category, write_json
 from .connections import Connections
 from .demo import run_demo
 from .judge import MAX_CLIP_BYTES
@@ -21,7 +22,8 @@ from .reports import compare, load_run, summarize
 WEB = Path(__file__).with_name("web")
 ASSETS = {"/": ("index.html", "text/html"), "/main.css": ("main.css", "text/css"),
           "/app.js": ("app.js", "text/javascript")}
-RUN_ID = r"(?:[a-f0-9]{32}|demo-baseline|demo-candidate)"
+CHALLENGE_RUNS = (*VERSIONS, "vlm-baseline", "vlm-order-swap")
+RUN_ID = rf"(?:[a-f0-9]{{32}}|demo-baseline|demo-candidate|challenge-(?:{'|'.join(CHALLENGE_RUNS)}))"
 MEDIA_ID = r"[a-z][a-z0-9_-]{0,63}"
 JOB_LIMIT = 24
 
@@ -46,10 +48,15 @@ class Workspace:
     def result_path(self, ident):
         if ident.startswith("demo-"):
             return self.root / "demo-fixture" / (ident.removeprefix("demo-") + ".json")
+        if ident.startswith("challenge-"):
+            return self.root / "challenge-cartoon" / (ident.removeprefix("challenge-") + ".json")
         return self.root / ident / "result.json"
 
-    def prepare(self, cases, generator):
+    def prepare(self, cases, generator, category=None):
         cases = validate_cases(cases)
+        if category is not None:
+            category = validate_category(category)
+            cases = [{**case, "category": category} for case in cases]
         if not 1 <= len(cases) <= JOB_LIMIT:
             raise ValueError(f"单次最多 {JOB_LIMIT} 条用例")
         if not isinstance(generator, str) or not generator.strip() or len(generator) > 120:
@@ -126,6 +133,8 @@ class Workspace:
                if re.fullmatch("[a-f0-9]{32}", folder.name) and (folder / "result.json").is_file()]
         ids.extend(item for item in ("demo-baseline", "demo-candidate")
                    if self.result_path(item).is_file())
+        ids.extend(f"challenge-{key}" for key in CHALLENGE_RUNS
+                   if self.result_path(f"challenge-{key}").is_file())
         history = []
         for ident in sorted(ids, key=lambda v: self.result_path(v).stat().st_mtime, reverse=True):
             try:
@@ -133,10 +142,13 @@ class Workspace:
             except (OSError, ValueError, KeyError):
                 continue
             history.append({"id": ident, "label": result["generator"], "judge": result["judge"],
-                            "count": len(result["rows"]), "provider": result.get("provider", "offline")})
+                            "count": len(result["rows"]), "provider": result.get("provider", "offline"),
+                            "categories": sorted({r["case"].get("category", "general")
+                                                  for r in result["rows"]})})
         with self.lock:
             active = [row.copy() for row in self.active.values() if row["status"] != "done"]
-        return {"history": history, "jobs": active, "dimensions": {k: v[0] for k, v in RUBRIC.items()}}
+        return {"history": history, "jobs": active, "dimensions": {k: v[0] for k, v in RUBRIC.items()},
+                "categories": {key: value[0] for key, value in CATEGORIES.items()}}
 
 
 class WorkspaceServer(ThreadingHTTPServer):
@@ -228,7 +240,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/connections":
                 return self.send_json(space.connections.status())
             if path == "/api/cases":
-                return self.send_json(generate_cases())
+                return self.send_json(builtin_cases(parse_qs(parsed.query).get("category", ["general"])[0]))
             match = re.fullmatch(f"/api/runs/({RUN_ID})(?:/(report|video/{MEDIA_ID}))?", path)
             if match:
                 ident, action = match.groups()
@@ -286,7 +298,7 @@ class Handler(BaseHTTPRequestHandler):
                     or type(count) is not int or not 1 <= count <= 12:
                 raise ValueError("请输入主题和 1–12 条用例数量")
             return self.send_json(generate_model_cases(judge_from(data["model"], space.connections),
-                                                        topic, count))
+                                                        topic, count, data.get("category")))
         if path == "/api/endpoint-models":
             return self.send_json(list_endpoint_models(data.get("provider", ""),
                                                        data.get("base_url", ""),
@@ -299,7 +311,7 @@ class Handler(BaseHTTPRequestHandler):
             space.connections.note_verification(settings, actual)
             return self.send_json({"model": actual})
         if path == "/api/prepare":
-            return self.send_json({"id": space.prepare(data["cases"], data["generator"])})
+            return self.send_json({"id": space.prepare(data["cases"], data["generator"], data.get("category"))})
         if path == "/api/start":
             ident = data["id"]
             if not isinstance(ident, str) or not re.fullmatch("[a-f0-9]{32}", ident):
@@ -337,3 +349,13 @@ def serve(root, port, evaluate, launch=True):
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+
+
+def builtin_cases(category):
+    category = validate_category(category)
+    cases = generate_cases()
+    if category == "general":
+        return cases
+    title = CATEGORIES[category][0]
+    styled = [{**case, "category": category, "prompt": f"{title}短片。{case['prompt']}"} for case in cases]
+    return [CASE, *styled] if category == "cartoon" else styled

@@ -5,7 +5,7 @@ import json
 from collections import defaultdict
 from statistics import mean
 
-from .cases import RUBRIC
+from .cases import CATEGORIES, RUBRIC
 from .checklist import LABELS
 
 
@@ -35,9 +35,11 @@ def write_report(path, lines):
 
 def summarize(run, threshold):
     rows = run["rows"]
+    categories = sorted({row["case"].get("category", "general") for row in rows})
     lines = [
         "# 视频评测报告", "",
         f"生成器版本：{cell(run['generator'])}　裁判：{cell(run['judge'])}　"
+        f"画风：{'、'.join(CATEGORIES[k][0] for k in categories)}　"
         f"用例：{len(rows)}　评分规则版本：{cell(run['rubric_version'])}　"
         f"裁判流程版本：{cell(run['judge_version'])}", "",
         "| 维度 | 已评分 | 待复审 | 不适用 | 均分 |",
@@ -130,7 +132,11 @@ def compare(baseline, candidate, min_drop):
         if not old or not new:
             skipped.append((case_id, "其中一个版本缺少用例"))
             continue
-        if old["case"] != new["case"]:
+        old_case, new_case = old["case"], new["case"]
+        if old_case.get("category", "general") != new_case.get("category", "general"):
+            skipped.append((case_id, "画风分类已变化"))
+            continue
+        if ({"category": "general", **old_case} != {"category": "general", **new_case}):
             skipped.append((case_id, "用例判据或提示词已变化"))
             continue
         if old["status"] != "ok" or new["status"] != "ok":

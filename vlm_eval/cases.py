@@ -7,6 +7,12 @@ from pathlib import Path
 
 RUBRIC_VERSION = "1"
 CHECKLIST_VERSION = "2"
+CATEGORIES = {
+    "general": ("通用", "依照提示词明确要求的画风评测。"),
+    "cartoon": ("卡通风", "以卡通表现评估造型、配色与构图。允许有意的夸张和弹性，"
+                "同时检查角色结构、关键动作、接触与事件顺序。"),
+    "realistic": ("写实风", "按写实表现检查光照、材质、动作和可见接触是否一致。"),
+}
 RUBRIC = {
     "instruction": ("指令遵循", "主体、属性、动作及先后顺序是否满足提示词",
                     ("missing_requirement", "wrong_attribute", "wrong_order")),
@@ -80,12 +86,20 @@ def validate_cases(cases):
             raise ValueError(f"无效或重复的 case_id：{case_id}")
         if case["focus"] not in RUBRIC:
             raise ValueError(f"未知重点维度：{case['focus']}")
+        if "category" in case:
+            validate_category(case["category"])
         if "expects_audio" in case and type(case["expects_audio"]) is not bool:
             raise ValueError("expects_audio 须为布尔值")
         if "criteria" in case:
             validate_rules(case["criteria"])
         seen.add(case_id)
     return cases
+
+
+def validate_category(category):
+    if not isinstance(category, str) or category not in CATEGORIES:
+        raise ValueError("未知画风分类")
+    return category
 
 
 def validate_rules(rules):

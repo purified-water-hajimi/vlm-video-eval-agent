@@ -53,3 +53,6 @@ dialog{width:min(560px,calc(100% - 24px));max-height:calc(100vh - 24px);padding:
 .local-models #rescan{margin:9px 0}.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .inventory-label{margin:.65em 0 .35em;font-size:12px;color:var(--ink)}
 .downloaded-model{display:block;margin:.35em 0;color:var(--muted);overflow-wrap:anywhere}
+.criterion{background:#f7f7f4;border:1px solid var(--line);border-radius:5px;padding:8px 9px;margin:7px 0}
+.criterion-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:12px}
+.criterion-head small{color:var(--muted)}.score-list .criterion p{margin:5px 0}

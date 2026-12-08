@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 from .calibration import calibrate, export_labels, load_labels
-from .cases import RUBRIC_VERSION, load_cases, write_json
+from .cases import CHECKLIST_VERSION, RUBRIC_VERSION, load_cases, write_json
 from .judge import JUDGE_VERSION, probe, score_clip
 from .providers import make_judge, verify_vision
 from .reports import compare, load_run, summarize, write_report
@@ -29,7 +29,8 @@ def evaluate(cases, videos, judge, generator, progress=None):
         rows.append(row)
         if progress:
             progress(len(rows), len(cases))
-    result = {"format_version": 1, "rubric_version": RUBRIC_VERSION,
+    version = CHECKLIST_VERSION if any(case.get("criteria") for case in cases) else RUBRIC_VERSION
+    result = {"format_version": 1, "rubric_version": version,
             "judge_version": JUDGE_VERSION, "judge": judge.name,
             "recheck": getattr(judge, "recheck", False),
             "generator": generator, "rows": rows}
@@ -93,6 +94,16 @@ def demo_run(args):
     return 0
 
 
+def benchmark_run(args):
+    from .benchmark import build_suite
+
+    measured = build_suite(args.output, evaluate)
+    for key, item in measured.items():
+        print(f"{key}: 月牙 {item['moon_s']:.2f}s / 星星 {item['star_s']:.2f}s "
+              f"/ 音画偏差 {item['offset_ms']}ms")
+    return 0
+
+
 def gui_run(args):
     from .gui import serve
 
@@ -145,6 +156,10 @@ def main():
     demo = commands.add_parser("demo", help="生成可控视频并运行离线音画同步实验")
     demo.add_argument("output", type=Path)
     demo.set_defaults(handler=demo_run)
+
+    challenge = commands.add_parser("challenge", help="生成月球邮局短片和独立测量报告")
+    challenge.add_argument("output", type=Path, nargs="?", default=Path("runs/workspace/challenge-cartoon"))
+    challenge.set_defaults(handler=benchmark_run)
 
     gui = commands.add_parser("gui", help="启动本地黑白评测工作台")
     gui.add_argument("--port", type=int, default=8765)
