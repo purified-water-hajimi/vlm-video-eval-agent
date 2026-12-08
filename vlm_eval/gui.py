@@ -11,9 +11,10 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .cases import RUBRIC, generate_cases, validate_cases, write_json
+from .connections import Connections
 from .demo import run_demo
 from .judge import MAX_CLIP_BYTES
-from .providers import discover_models, generate_model_cases, make_judge, verify_vision
+from .providers import discover_models, generate_model_cases, list_endpoint_models, make_judge, verify_vision
 from .reports import compare, load_run, summarize
 
 WEB = Path(__file__).with_name("web")
@@ -24,9 +25,9 @@ MEDIA_ID = r"[a-z][a-z0-9_-]{0,63}"
 JOB_LIMIT = 24
 
 
-def judge_from(settings):
+def judge_from(settings, connections):
     return make_judge(settings.get("provider", ""), settings.get("model", ""),
-                      settings.get("api_key", ""), base_url=settings.get("base_url", ""),
+                      connections.key_for(settings), base_url=settings.get("base_url", ""),
                       audio=settings.get("audio") is True,
                       recheck=settings.get("recheck", True) is True)
 
@@ -35,6 +36,7 @@ class Workspace:
     def __init__(self, root, evaluate):
         self.root = root.resolve()
         self.root.mkdir(parents=True, exist_ok=True)
+        self.connections = Connections(self.root)
         self.evaluate = evaluate
         self.staged = {}
         self.active = {}
@@ -220,6 +222,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(space.list())
             if path == "/api/discover":
                 return self.send_json(discover_models())
+            if path == "/api/connections":
+                return self.send_json(space.connections.status())
             if path == "/api/cases":
                 return self.send_json(generate_cases())
             match = re.fullmatch(f"/api/runs/({RUN_ID})(?:/(report|video/{MEDIA_ID}))?", path)
@@ -278,16 +282,26 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(topic, str) or not topic.strip() or len(topic) > 1500 \
                     or type(count) is not int or not 1 <= count <= 12:
                 raise ValueError("请输入主题和 1–12 条用例数量")
-            return self.send_json(generate_model_cases(judge_from(data["model"]), topic, count))
+            return self.send_json(generate_model_cases(judge_from(data["model"], space.connections),
+                                                        topic, count))
+        if path == "/api/endpoint-models":
+            return self.send_json(list_endpoint_models(data.get("provider", ""),
+                                                       data.get("base_url", ""),
+                                                       space.connections.key_for(data)))
+        if path == "/api/connections":
+            return self.send_json(space.connections.save(data))
         if path == "/api/verify-model":
-            return self.send_json({"model": verify_vision(judge_from(data["model"]))})
+            settings = data["model"]
+            actual = verify_vision(judge_from(settings, space.connections))
+            space.connections.note_verification(settings, actual)
+            return self.send_json({"model": actual})
         if path == "/api/prepare":
             return self.send_json({"id": space.prepare(data["cases"], data["generator"])})
         if path == "/api/start":
             ident = data["id"]
             if not isinstance(ident, str) or not re.fullmatch("[a-f0-9]{32}", ident):
                 raise ValueError("无效任务 ID")
-            space.start(ident, judge_from(data["model"]))
+            space.start(ident, judge_from(data["model"], space.connections))
             return self.send_json({"id": ident})
         return self.send_json({"error": "接口不存在"}, 404)
 

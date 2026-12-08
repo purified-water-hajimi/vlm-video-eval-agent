@@ -10,8 +10,9 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.request import build_opener
-from urllib.parse import urlsplit
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, build_opener
+from urllib.parse import urlencode, urlsplit
 
 from .cases import validate_cases
 from .judge import AdaptiveJudge, GeminiJudge, JudgeError, NoRedirects, criteria, request_json
@@ -33,6 +34,8 @@ LOCAL_SERVERS = (
 
 
 def normalize_url(value, provider):
+    if provider not in DEFAULTS:
+        raise JudgeError("未知 API 协议")
     value = (value or DEFAULTS[provider]).strip().rstrip("/")
     parts = urlsplit(value)
     if (not parts.hostname or parts.username is not None or parts.password is not None
@@ -53,6 +56,13 @@ def normalize_url(value, provider):
     return value
 
 
+def validate_key(key):
+    key = key.strip()
+    if any(not c.isascii() or ord(c) < 33 or ord(c) == 127 for c in key):
+        raise JudgeError("API Key 格式无效")
+    return key
+
+
 def make_judge(provider, model, api_key="", *, base_url="", recheck=True, audio=False):
     if provider not in DEFAULTS:
         raise JudgeError("未知 API 协议")
@@ -60,11 +70,9 @@ def make_judge(provider, model, api_key="", *, base_url="", recheck=True, audio=
     if not model or len(model) > 200 or any(not c.isprintable() for c in model):
         raise JudgeError("请输入有效的模型 ID")
     url = normalize_url(base_url, provider)
-    api_key = api_key.strip()
+    api_key = validate_key(api_key)
     if urlsplit(url).hostname not in ("localhost", "127.0.0.1", "::1") and not api_key:
         raise JudgeError("当前云端接口需要 API Key")
-    if any(not c.isascii() or ord(c) < 33 or ord(c) == 127 for c in api_key):
-        raise JudgeError("API Key 格式无效")
     if provider == "gemini":
         judge = GeminiJudge(model, api_key, recheck=recheck, base_url=url)
     else:
@@ -250,3 +258,51 @@ def discover_models():
 
     with ThreadPoolExecutor(max_workers=len(LOCAL_SERVERS)) as pool:
         return [result for result in pool.map(probe, LOCAL_SERVERS) if result is not None]
+
+
+def list_endpoint_models(provider, base_url, api_key=""):
+    base_url = normalize_url(base_url, provider)
+    native = provider == "gemini"
+    key = validate_key(api_key)
+    headers = {"x-goog-api-key": key} if native else {"Authorization": f"Bearer {key}"}
+    opener = build_opener(NoRedirects)
+    token = ""
+    models = {}
+    for _ in range(5 if native else 1):
+        query = "?" + urlencode({"pageToken": token}) if token else ""
+        request = Request(base_url + "/models" + query, headers=headers if key else {})
+        try:
+            with opener.open(request, timeout=8) as response:
+                body = json.loads(response.read(2 * 1024 * 1024 + 1))
+            if isinstance(body, dict):
+                items = body.get("models") if native else body.get("data", body.get("models"))
+            else:
+                items = body if not native else None
+            if not isinstance(items, list):
+                raise ValueError("invalid list")
+        except HTTPError as exc:
+            status = exc.code
+            exc.close()
+            reason = {401: "请检查 API Key", 403: "凭据无权读取模型列表",
+                      404: "请检查 Base URL；服务也可能没有模型列表接口，可手填模型 ID",
+                      429: "请求受限，请稍后重试"}.get(status, "服务未能列出模型")
+            raise JudgeError(f"模型列表 HTTP {status}，{reason}") from exc
+        except (URLError, TimeoutError, OSError) as exc:
+            raise JudgeError("无法访问此端点，请检查服务地址和网络") from exc
+        except (ValueError, KeyError, TypeError) as exc:
+            raise JudgeError("端点未返回有效模型列表，可手填模型 ID") from exc
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            ident = item.get("name") if native else item.get("id") or item.get("name") or item.get("model")
+            methods = item.get("supportedGenerationMethods")
+            if native and isinstance(methods, list) and "generateContent" not in methods:
+                continue
+            if isinstance(ident, str) and ident and len(ident) <= 200:
+                ident = ident.removeprefix("models/") if native else ident
+                models[ident] = item.get("displayName") if native else item.get("display_name")
+        token = body.get("nextPageToken") if native else None
+        if not native or not isinstance(token, str) or not token:
+            break
+    return [{"id": ident, "name": name if isinstance(name, str) and name else ident}
+            for ident, name in sorted(models.items())]

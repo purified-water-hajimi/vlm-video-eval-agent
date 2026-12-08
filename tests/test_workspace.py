@@ -10,10 +10,12 @@ import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from unittest.mock import patch
 
 from vlm_eval.__main__ import evaluate
+from vlm_eval.connections import Connections, IS_WINDOWS
 from vlm_eval.demo import render
 from vlm_eval.gui import Workspace, WorkspaceServer
 from vlm_eval.providers import PROBE_COLORS, make_judge
@@ -36,6 +38,10 @@ class ModelHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        required_key = getattr(self.server, "required_key", None)
+        if required_key and self.headers.get("Authorization") != f"Bearer {required_key}":
+            self.send_error(401)
+            return
         self.respond({"data": [{"id": MODEL}]})
 
     def do_POST(self):
@@ -89,6 +95,38 @@ class ProviderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "不带凭据"):
             make_judge("chat-frames", MODEL, "test-key", base_url="https://user:secret@example.test/v1")
 
+    def test_sessions_keep_profiles_but_drop_unremembered_keys(self):
+        with TemporaryDirectory(prefix="vlm-profiles-test-") as folder:
+            root = Path(folder)
+            profiles = Connections(root)
+            config = {"provider": "chat-frames", "model": MODEL, "api_key": "only-in-memory"}
+            result = profiles.save(config)
+            metadata = result["profiles"][0]
+            saved = {**metadata, "profile_id": metadata["id"]}
+            self.assertTrue(metadata["has_key"])
+            self.assertEqual(profiles.key_for(saved), "only-in-memory")
+            self.assertNotIn("only-in-memory", (root / "connections.json").read_text())
+            self.assertEqual(profiles.key_for({**saved, "base_url": "https://other.example/v1"}), "")
+            reopened = Connections(root)
+            self.assertEqual(reopened.status()["active"], metadata["id"])
+            self.assertEqual(reopened.key_for(saved), "")
+            self.assertTrue(reopened.status()["profiles"][0]["key_required"])
+
+    @unittest.skipUnless(IS_WINDOWS, "requires Windows DPAPI")
+    def test_opt_in_key_is_only_saved_encrypted(self):
+        with TemporaryDirectory(prefix="vlm-profiles-test-") as folder:
+            root = Path(folder)
+            config = {"provider": "chat-frames", "model": MODEL,
+                      "api_key": "dummy-secret-for-dpapi-test", "remember": True}
+            response = Connections(root).save(config)
+            ident = response["active"]
+            self.assertNotIn(config["api_key"], json.dumps(response))
+            stored = json.loads((root / "connections.json").read_text())
+            self.assertIn("encrypted_key", stored["profiles"][ident])
+            self.assertNotIn(config["api_key"], json.dumps(stored))
+            saved = {**response["profiles"][0], "profile_id": ident}
+            self.assertEqual(Connections(root).key_for(saved), config["api_key"])
+
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
 class WorkspaceTests(unittest.TestCase):
@@ -113,6 +151,17 @@ class WorkspaceTests(unittest.TestCase):
                     )):
                         listing = call(root + "/api/discover")
                     self.assertEqual(listing[0]["models"], [MODEL])
+                    model_api.required_key = "fixture-key"
+                    with self.assertRaises(HTTPError) as missing_key:
+                        call(root + "/api/endpoint-models", settings, "POST")
+                    with missing_key.exception as error:
+                        self.assertIn("HTTP 401", json.load(error)["error"])
+                    saved = call(root + "/api/connections", {**settings, "api_key": "fixture-key"}, "POST")
+                    self.assertNotIn("fixture-key", json.dumps(saved))
+                    self.assertEqual(call(root + "/api/connections")["active"], saved["active"])
+                    settings = {**settings, "profile_id": saved["active"]}
+                    models = call(root + "/api/endpoint-models", settings, "POST")
+                    self.assertEqual(models, [{"id": MODEL, "name": MODEL}])
                     self.assertEqual(call(root + "/api/verify-model", {"model": settings}, "POST"),
                                      {"model": MODEL})
                     cases = call(root + "/api/generate",

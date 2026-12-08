@@ -63,11 +63,18 @@
 
   <dialog id="model-dialog">
     <div class="dialog-inner">
-      <div class="dialog-head"><div><h2>连接模型</h2><p>选本机模型，或手动接入 API。</p></div><button type="button" class="icon-button" data-close="model-dialog" aria-label="关闭">×</button></div>
-      <div class="local-models">
-        <div class="row-between"><strong>本机模型</strong><button class="outline compact" type="button" id="rescan">重新检测</button></div>
-        <div id="discover-results" aria-live="polite">正在检测…</div>
+      <div class="dialog-head"><div><h2>连接模型</h2><p>管理已保存的 API 连接，或发现新的模型。</p></div><button type="button" class="icon-button" data-close="model-dialog" aria-label="关闭">×</button></div>
+      <div class="saved-connections">
+        <div class="row-between"><strong>已保存连接</strong><button type="button" class="outline compact" id="new-connection">新建连接</button></div>
+        <label class="visually-hidden" for="connection-select">选择已保存的连接</label>
+        <select id="connection-select"><option value="">暂无已保存连接</option></select>
+        <p id="connection-status" class="field-note" aria-live="polite"></p>
       </div>
+      <details class="local-models">
+        <summary id="local-summary">本机服务扫描</summary>
+        <button class="outline compact" type="button" id="rescan">扫描本机服务</button>
+        <div id="discover-results" aria-live="polite">正在扫描…</div>
+      </details>
       <form id="model-form" class="stack">
         <label>API 协议<select id="provider">
           <option value="chat-frames">OpenAI 兼容 · 抽帧</option>
@@ -75,14 +82,17 @@
           <option value="gemini">Gemini · 视频</option>
         </select></label>
         <label>Base URL<input id="base-url" type="url" placeholder="https://api.openai.com/v1"></label>
-        <label>模型 ID<input id="model-id" maxlength="200" required spellcheck="false" placeholder="填写服务支持的模型 ID"></label>
         <label>API Key<input id="api-key" type="password" autocomplete="new-password" placeholder="本机服务通常可留空"></label>
+        <label class="tick" id="remember-option" hidden><input id="remember-key" type="checkbox">在本机用 Windows 加密记住 API Key</label>
+        <div><button type="button" class="outline compact" id="endpoint-models">获取此端点的模型</button>
+          <p class="field-note endpoint-note" id="catalog-status" role="status"></p></div>
+        <label id="catalog-option" hidden>端点返回的模型<select id="model-catalog"></select></label>
+        <label>模型 ID<input id="model-id" maxlength="200" required spellcheck="false" placeholder="从列表选择，也可手填"></label>
         <label class="tick" id="audio-option" hidden><input id="send-audio" type="checkbox">模型支持音频理解</label>
         <label class="tick"><input id="recheck" type="checkbox" checked>证据不足时增加一次复核</label>
         <p class="field-note" id="model-hint"></p>
-        <p class="field-note">配置只保留在当前页面，运行时向指定端点发送必要输入。</p>
         <p id="model-feedback" class="field-note" role="status" hidden></p>
-        <div class="split-actions"><button type="button" class="outline" id="verify-model">验证视觉输入</button><button class="primary">使用此模型</button></div>
+        <div class="split-actions"><button type="button" class="outline" id="verify-model">验证视觉输入</button><button class="primary" id="save-model">保存并使用</button></div>
       </form>
     </div>
   </dialog>

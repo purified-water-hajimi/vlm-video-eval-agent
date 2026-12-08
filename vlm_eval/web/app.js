@@ -2,7 +2,8 @@
 
 const $ = (id) => document.getElementById(id);
 const state = { history: [], jobs: [], dimensions: {}, run: null, runId: "", row: "",
-                view: "overview", model: null, cases: [], watched: "", returnToRun: false };
+                view: "overview", model: null, cases: [], watched: "", returnToRun: false,
+                connections: [], activeConnection: "", canRemember: false, catalogRevision: 0 };
 const pages = { overview: "评测概览", badcases: "缺陷报告", compare: "版本对比" };
 const profiles = {
   "chat-frames": ["https://api.openai.com/v1", "发送带时间戳的截图。音画同步项保留待复审。"],
@@ -259,6 +260,52 @@ function modelHint() {
   $("model-feedback").hidden = true;
 }
 
+function activateProfile(profile) {
+  state.model = profile ? { ...profile, profile_id: profile.id } : null;
+  $("model-button-text").textContent = profile?.model || "连接模型";
+  $("model-button-text").title = profile?.key_required ? "已保存，待填写 API Key" : profile?.model || "";
+  $("model-indicator").classList.toggle("filled", Boolean(profile && !profile.key_required));
+}
+
+function setConnections(data) {
+  state.connections = data.profiles;
+  state.activeConnection = data.active;
+  state.canRemember = data.can_remember;
+  const active = state.connections.find((profile) => profile.id === state.activeConnection);
+  activateProfile(active);
+  $("remember-option").hidden = !state.canRemember;
+  $("connection-select").replaceChildren(new Option(
+    state.connections.length ? "新建 API 连接" : "暂无已保存连接", ""
+  ), ...state.connections.map((profile) => (
+    new Option(profile.model + " · " + new URL(profile.base_url).host, profile.id)
+  )));
+  $("connection-select").value = active?.id || "";
+}
+
+function resetCatalog() {
+  state.catalogRevision += 1;
+  $("catalog-option").hidden = true;
+  $("model-catalog").replaceChildren();
+  $("catalog-status").textContent = "";
+}
+
+function fillProfile(profile) {
+  $("connection-select").value = profile?.id || "";
+  $("provider").value = profile?.provider || "chat-frames";
+  $("base-url").value = profile?.base_url || "";
+  $("model-id").value = profile?.model || "";
+  $("api-key").value = "";
+  $("api-key").placeholder = profile?.has_key ? "留空沿用此端点的已保存凭据" : "输入此端点的 API Key";
+  $("remember-key").checked = profile?.remember || false;
+  $("send-audio").checked = profile?.audio || false;
+  $("recheck").checked = profile?.recheck ?? true;
+  $("connection-status").textContent = !profile ? "可先查询端点支持的模型，也可直接填模型 ID。"
+    : profile.key_required ? "连接已保存。请补填 API Key 后再验证或评分。"
+    : profile.verified ? "已保存 · 视觉输入验证通过" : "连接已保存。可验证此模型的视觉输入。";
+  resetCatalog();
+  modelHint();
+}
+
 async function discover() {
   $("rescan").disabled = true;
   $("discover-results").textContent = "正在检测 Ollama、LM Studio 和本机兼容服务…";
@@ -268,17 +315,17 @@ async function discover() {
       const button = el("button", server.label + " · " + model, "detected");
       button.type = "button";
       button.addEventListener("click", () => {
-        $("provider").value = "chat-frames";
+        fillProfile(null);
         $("base-url").value = server.base_url;
         $("model-id").value = model;
-        $("api-key").value = "";
         modelHint();
         $("model-id").focus();
       });
       return button;
     }));
+    $("local-summary").textContent = "本机服务扫描 · " + buttons.length + " 个模型";
     $("discover-results").replaceChildren(...(buttons.length ? buttons :
-      [el("p", "尚未发现运行中的模型。启动本机服务并加载视觉模型后可重新检测。")]));
+      [el("p", "默认本机端口没有返回模型。云端 API 或自定义端口请用下方的端点查询。")]));
   } catch (error) {
     $("discover-results").textContent = error.message;
   } finally {
@@ -288,7 +335,10 @@ async function discover() {
 
 function openModel(continueRun = false) {
   state.returnToRun = continueRun;
-  if (!$("model-dialog").open) $("model-dialog").showModal();
+  if (!$("model-dialog").open) {
+    fillProfile(state.connections.find((profile) => profile.id === state.activeConnection));
+    $("model-dialog").showModal();
+  }
   discover();
 }
 
@@ -320,7 +370,7 @@ function updateUploads() {
 }
 
 async function openRun() {
-  if (!state.model) return openModel(true);
+  if (!state.model || state.model.key_required) return openModel(true);
   $("selected-model-label").textContent = "裁判 · " + state.model.model;
   if (!state.cases.length) updateCases(await api("/api/cases"));
   if (!$("run-dialog").open) $("run-dialog").showModal();
@@ -348,14 +398,45 @@ $("new-run").addEventListener("click", () => openRun().catch((e) => notice(e.mes
 $("open-model").addEventListener("click", () => openModel());
 $("provider").addEventListener("change", () => {
   if (Object.values(profiles).some(([url]) => url === $("base-url").value)) $("base-url").value = "";
+  resetCatalog();
   modelHint();
 });
+$("base-url").addEventListener("input", resetCatalog);
+$("api-key").addEventListener("input", resetCatalog);
+$("connection-select").addEventListener("change", () =>
+  fillProfile(state.connections.find((profile) => profile.id === $("connection-select").value)));
+$("new-connection").addEventListener("click", () => { fillProfile(null); $("base-url").focus(); });
 $("rescan").addEventListener("click", discover);
 function modelSettings() {
   return { provider: $("provider").value, base_url: $("base-url").value.trim(),
     model: $("model-id").value.trim(), api_key: $("api-key").value.trim(),
-    audio: $("send-audio").checked, recheck: $("recheck").checked };
+    audio: $("send-audio").checked, recheck: $("recheck").checked,
+    profile_id: $("connection-select").value, remember: $("remember-key").checked };
 }
+$("endpoint-models").addEventListener("click", async () => {
+  if (!$("base-url").reportValidity()) return;
+  resetCatalog();
+  const revision = state.catalogRevision;
+  $("endpoint-models").disabled = true;
+  $("catalog-status").textContent = "正在查询此端点可用模型…";
+  try {
+    const models = await api("/api/endpoint-models", "POST", modelSettings());
+    if (revision !== state.catalogRevision) return;
+    $("catalog-status").textContent = models.length
+      ? "端点返回 " + models.length + " 个模型。视觉能力可单独验证。"
+      : "端点未列出可用模型，可手填模型 ID。";
+    if (models.length) {
+      $("model-catalog").replaceChildren(new Option("选择模型", ""), ...models.map((model) =>
+        new Option(model.name === model.id ? model.id : model.name + " · " + model.id, model.id)));
+      $("catalog-option").hidden = false;
+    }
+  } catch (error) {
+    if (revision === state.catalogRevision) $("catalog-status").textContent = error.message;
+  } finally { $("endpoint-models").disabled = false; }
+});
+$("model-catalog").addEventListener("change", () => {
+  if ($("model-catalog").value) $("model-id").value = $("model-catalog").value;
+});
 $("verify-model").addEventListener("click", async () => {
   if (!$("model-form").reportValidity()) return;
   const feedback = $("model-feedback");
@@ -368,14 +449,22 @@ $("verify-model").addEventListener("click", async () => {
   } catch (error) { feedback.textContent = error.message; }
   finally { $("verify-model").disabled = false; }
 });
-$("model-form").addEventListener("submit", (event) => {
+$("model-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  state.model = modelSettings();
-  $("model-button-text").textContent = state.model.model;
-  $("model-button-text").title = state.model.model;
-  $("model-indicator").classList.add("filled");
-  $("model-dialog").close();
-  if (state.returnToRun) openRun().catch((e) => notice(e.message));
+  $("save-model").disabled = true;
+  try {
+    setConnections(await api("/api/connections", "POST", modelSettings()));
+    $("api-key").value = "";
+    if (state.returnToRun && state.model?.key_required) {
+      fillProfile(state.model);
+      return;
+    }
+    $("model-dialog").close();
+    if (state.returnToRun) await openRun();
+  } catch (error) {
+    $("model-feedback").hidden = false;
+    $("model-feedback").textContent = error.message;
+  } finally { $("save-model").disabled = false; }
 });
 $("default-cases").addEventListener("click", async () => {
   try { updateCases(await api("/api/cases")); }
@@ -485,5 +574,6 @@ modelHint();
 showMetrics();
 showRows();
 showDetail();
+api("/api/connections").then(setConnections).catch((error) => notice(error.message));
 refresh().then(() => { if (!state.history.length && !state.jobs.length) loadDemo(); }).catch((e) => notice(e.message));
 setInterval(() => refresh().catch((e) => notice(e.message)), 2500);
