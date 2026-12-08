@@ -19,3 +19,35 @@ VLM 容易依靠静态画面猜测时间顺序。运动与物理判据应引用�
 运行 `python -m vlm_eval.cases cases.json` 可生成 12 个固定用例，六个维度各有两条重点用例。每条用例带有稳定 ID、生成提示及可复核的专项判据。视频文件使用 `<case_id>.mp4` 命名。
 
 六维包括指令遵循、主体一致、运动质量、物理合理性、画面美学、音画同步。各维度统一使用 1–5 分，1 表示明显失败，3 表示局部瑕疵，5 表示证据支持通过。缺少证据时进入待复审；没有适用事件时标为不适用。
+
+## 运行离线演示
+
+需要 Python 3.10+ 和 PATH 上的 FFmpeg/FFprobe。核心程序只用 Python 标准库。
+
+    python -m vlm_eval demo runs/showcase
+    python -m unittest discover -s tests -v
+
+演示会生成 6 条用例的基线版和候选版，共 12 个 MP4，直接从画面亮度和音频振幅测量闪光与提示音的起点。
+在候选版中引入两处变化。pulse-01 的提示音滞后 450 ms。pulse-04 移除音轨。两项均从 5 分降为 1 分。
+查看 runs/showcase/candidate.md 的缺陷分组，以及 runs/showcase/regression.md 的逐项回归。
+离线演示只验证这类受控音画同步事件及报告流程。其余维度标为待复审。
+
+## 评测自己的视频
+
+先生成用例，把每条 prompt 交给待测生成器，再按 case_id 保存 MP4。JSON 用例中的 focus 和 check 用于指定专项判据。候选与基线共用一份用例。使用设有 GEMINI_API_KEY 或 GOOGLE_API_KEY 的终端，替换 MODEL_ID 为账户可用且支持视频及结构化 JSON 的 Gemini 模型。
+
+    python -m vlm_eval.cases cases.json
+    python -m vlm_eval evaluate cases.json ./videos-v1 baseline.json --model MODEL_ID --generator v1
+    python -m vlm_eval evaluate cases.json ./videos-v2 candidate.json --model MODEL_ID --generator v2
+    python -m vlm_eval report candidate.json badcases.md
+    python -m vlm_eval compare baseline.json candidate.json regression.md --fail-on-regression
+
+评测会把对应的输入 MP4 和用例文字发送给 Gemini。单条视频上限为 60 秒和 12 MiB，请在使用隐私或受限素材前确认有上传授权。该流程保留原始评分、判据、时间戳、裁判版本、视频 SHA-256 和失败原因。部分视频处理失败时仍写出结果，命令返回 2。compare 在检测到指定分差的回归时返回 3，适合用于迭代检查。
+[Gemini 视频输入](https://ai.google.dev/gemini-api/docs/video-understanding) · [结构化输出](https://ai.google.dev/gemini-api/docs/structured-output) · [FFprobe](https://ffmpeg.org/ffprobe.html)
+
+## 人评对齐
+
+    python -m vlm_eval export-labels candidate.json human-labels.csv
+    python -m vlm_eval calibrate candidate.json human-labels.csv calibration.json
+
+评审员按同一套判据填写 human_score，并按用例将 split 设为 fit 或 holdout。同一个用例的各维度都属于同一组。导出的标注表包含视频哈希，无裁判分数，便于盲评。校准对每个至少有 3 条拟合记录的维度估计平均偏差，将校准分裁剪到 1–5。报告在留出集上计算校准前后的 MAE 和 Spearman，只有配对样本充足且分数有变化时才报告相关系数。校准结果保存在独立 JSON 中供比较。本地演示未收集真人标签。

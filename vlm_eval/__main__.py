@@ -68,6 +68,14 @@ def calibrate_run(args):
     return 0
 
 
+def demo_run(args):
+    from .demo import run_demo
+
+    regressions = run_demo(args.output, evaluate)
+    print(f"本地闪光/提示音实验检测到 {regressions} 个预设回归 → {args.output}")
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -103,6 +111,11 @@ def main():
     calibration.add_argument("labels", type=Path)
     calibration.add_argument("output", type=Path)
     calibration.set_defaults(handler=calibrate_run)
+
+    demo = commands.add_parser("demo", help="生成可控视频并运行离线音画同步实验")
+    demo.add_argument("output", type=Path)
+    demo.set_defaults(handler=demo_run)
+
     args = parser.parse_args()
     try:
         return args.handler(args)
