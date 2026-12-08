@@ -1,0 +1,322 @@
+"""Loopback-only desktop workspace, served in the system browser."""
+
+import json
+import re
+import socket
+import threading
+import uuid
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from .cases import RUBRIC, generate_cases, validate_cases, write_json
+from .demo import run_demo
+from .judge import MAX_CLIP_BYTES
+from .providers import discover_models, generate_model_cases, make_judge, verify_vision
+from .reports import compare, load_run, summarize
+
+WEB = Path(__file__).with_name("web")
+ASSETS = {"/": ("index.html", "text/html"), "/main.css": ("main.css", "text/css"),
+          "/app.js": ("app.js", "text/javascript")}
+RUN_ID = r"(?:[a-f0-9]{32}|demo-baseline|demo-candidate)"
+MEDIA_ID = r"[a-z][a-z0-9_-]{0,63}"
+JOB_LIMIT = 24
+
+
+def judge_from(settings):
+    return make_judge(settings.get("provider", ""), settings.get("model", ""),
+                      settings.get("api_key", ""), base_url=settings.get("base_url", ""),
+                      audio=settings.get("audio") is True,
+                      recheck=settings.get("recheck", True) is True)
+
+
+class Workspace:
+    def __init__(self, root, evaluate):
+        self.root = root.resolve()
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.evaluate = evaluate
+        self.staged = {}
+        self.active = {}
+        self.lock = threading.Lock()
+
+    def result_path(self, ident):
+        if ident.startswith("demo-"):
+            return self.root / "demo-fixture" / (ident.removeprefix("demo-") + ".json")
+        return self.root / ident / "result.json"
+
+    def prepare(self, cases, generator):
+        cases = validate_cases(cases)
+        if not 1 <= len(cases) <= JOB_LIMIT:
+            raise ValueError(f"单次最多 {JOB_LIMIT} 条用例")
+        if not isinstance(generator, str) or not generator.strip() or len(generator) > 120:
+            raise ValueError("请输入 1–120 字符的生成器或版本名")
+        ident = uuid.uuid4().hex
+        folder = self.root / ident
+        (folder / "videos").mkdir(parents=True)
+        write_json(folder / "cases.json", cases)
+        with self.lock:
+            self.staged[ident] = (cases, generator.strip())
+        return ident
+
+    def start(self, ident, judge):
+        with self.lock:
+            if ident not in self.staged:
+                raise ValueError("当前上传任务已失效")
+            cases, generator = self.staged[ident]
+            videos = self.root / ident / "videos"
+            if any(not (videos / f"{case['case_id']}.mp4").is_file() for case in cases):
+                raise ValueError("请先上传所有选定用例的视频")
+            self.staged.pop(ident)
+
+        def run():
+            def progress(done, total):
+                with self.lock:
+                    self.active[ident].update(done=done, total=total)
+
+            verify_vision(judge)
+            result = self.evaluate(cases, videos, judge, generator, progress)
+            write_json(self.result_path(ident), result)
+            return ident
+
+        self.spawn(ident, generator, run, len(cases))
+
+    def demo(self):
+        if self.result_path("demo-candidate").is_file():
+            return "demo-candidate"
+        # Keep an unsuccessful attempt available for diagnosis, and use a fresh path on retry.
+        ident = "demo-candidate"
+        with self.lock:
+            if self.active.get(ident, {}).get("status") == "running":
+                return ident
+
+        def run():
+            folder = self.root / "demo-fixture"
+            if folder.exists():
+                folder.rename(self.root / f"demo-incomplete-{uuid.uuid4().hex}")
+            run_demo(folder, self.evaluate)
+            return ident
+
+        self.spawn(ident, "离线音画实验", run, 0, deduplicate=True)
+        return ident
+
+    def spawn(self, ident, label, work, total, deduplicate=False):
+        with self.lock:
+            if deduplicate and self.active.get(ident, {}).get("status") == "running":
+                return
+            self.active[ident] = {"id": ident, "label": label, "status": "running", "done": 0,
+                                  "total": total}
+
+        def execute():
+            try:
+                result = work()
+                update = {"status": "done", "result": result}
+            except (OSError, ValueError) as exc:
+                update = {"status": "error", "error": str(exc)}
+            with self.lock:
+                self.active[ident].update(update)
+
+        threading.Thread(target=execute, daemon=True).start()
+
+    def list(self):
+        ids = [folder.name for folder in self.root.iterdir()
+               if re.fullmatch("[a-f0-9]{32}", folder.name) and (folder / "result.json").is_file()]
+        ids.extend(item for item in ("demo-baseline", "demo-candidate")
+                   if self.result_path(item).is_file())
+        history = []
+        for ident in sorted(ids, key=lambda v: self.result_path(v).stat().st_mtime, reverse=True):
+            try:
+                result = load_run(self.result_path(ident))
+            except (OSError, ValueError, KeyError):
+                continue
+            history.append({"id": ident, "label": result["generator"], "judge": result["judge"],
+                            "count": len(result["rows"]), "provider": result.get("provider", "offline")})
+        with self.lock:
+            active = [row.copy() for row in self.active.values() if row["status"] != "done"]
+        return {"history": history, "jobs": active, "dimensions": {k: v[0] for k, v in RUBRIC.items()}}
+
+
+class WorkspaceServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, port, workspace):
+        super().__init__(("127.0.0.1", port), Handler)
+        self.workspace = workspace
+        self.host = f"127.0.0.1:{self.server_port}"
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "VLMStudio"
+    timeout = 30
+
+    def log_message(self, *args):
+        pass
+
+    def send_bytes(self, content, kind, status=200, headers=()):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(content)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; frame-ancestors 'none'; object-src 'none'; "
+                         "img-src 'self' data:; style-src 'self' 'unsafe-inline'")
+        for key, value in headers:
+            self.send_header(key, value)
+        self.end_headers()
+        self.wfile.write(content)
+
+    def send_json(self, value, status=200):
+        self.send_bytes(json.dumps(value, ensure_ascii=False).encode("utf-8"),
+                        "application/json; charset=utf-8", status)
+
+    def body(self, limit):
+        size = int(self.headers.get("Content-Length", "0"))
+        if not 0 < size <= limit:
+            raise ValueError("请求内容为空或超过大小限制")
+        data = self.rfile.read(size)
+        if len(data) != size:
+            raise ValueError("请求尚未完整上传")
+        return data
+
+    def read_json(self):
+        data = json.loads(self.body(512 * 1024))
+        if not isinstance(data, dict):
+            raise ValueError("请求须为 JSON 对象")
+        return data
+
+    def local(self, mutation=False):
+        if self.headers.get("Host") != self.server.host:
+            return False
+        origin = self.headers.get("Origin")
+        if origin and origin != f"http://{self.server.host}":
+            return False
+        return not mutation or self.headers.get("X-VLM-Workspace") == "1"
+
+    def do_GET(self):
+        self.dispatch(False)
+
+    def do_POST(self):
+        self.dispatch(True)
+
+    def do_PUT(self):
+        self.dispatch(True)
+
+    def dispatch(self, mutation):
+        try:
+            if not self.local(mutation):
+                self.send_json({"error": "只能从本机工作台访问"}, 403)
+                return
+            parsed = urlsplit(self.path)
+            path = parsed.path
+            space = self.server.workspace
+            if mutation:
+                return self.mutate(path, space)
+            if path in ASSETS:
+                name, mime = ASSETS[path]
+                return self.send_bytes((WEB / name).read_bytes(), f"{mime}; charset=utf-8")
+            if path == "/api/state":
+                return self.send_json(space.list())
+            if path == "/api/discover":
+                return self.send_json(discover_models())
+            if path == "/api/cases":
+                return self.send_json(generate_cases())
+            match = re.fullmatch(f"/api/runs/({RUN_ID})(?:/(report|video/{MEDIA_ID}))?", path)
+            if match:
+                ident, action = match.groups()
+                run = load_run(space.result_path(ident))
+                if action == "report":
+                    return self.send_bytes(("\n".join(summarize(run, 2)) + "\n").encode("utf-8"),
+                                           "text/plain; charset=utf-8")
+                if action and action.startswith("video/"):
+                    case_id = action.split("/")[1]
+                    entry = next((row for row in run["rows"] if row["case"]["case_id"] == case_id), None)
+                    if not entry:
+                        raise FileNotFoundError
+                    video = Path(entry["video"]).resolve()
+                    if not video.is_relative_to(space.root) or video.suffix != ".mp4":
+                        raise FileNotFoundError
+                    return self.send_video(video)
+                return self.send_json(run)
+            if path == "/api/compare":
+                query = parse_qs(parsed.query)
+                ids = [query.get(key, [""])[0] for key in ("baseline", "candidate")]
+                if not all(re.fullmatch(RUN_ID, ident) for ident in ids):
+                    raise ValueError("请选择两条已完成的评测")
+                lines, count = compare(*(load_run(space.result_path(ident)) for ident in ids),
+                                       min_drop=1)
+                return self.send_json({"report": "\n".join(lines), "count": count})
+            self.send_json({"error": "找不到页面"}, 404)
+        except (BrokenPipeError, ConnectionResetError, socket.timeout):
+            pass
+        except FileNotFoundError:
+            self.send_json({"error": "文件未找到"}, 404)
+        except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
+            self.send_json({"error": str(exc)}, 400)
+
+    def mutate(self, path, space):
+        if self.command == "PUT":
+            match = re.fullmatch(f"/api/upload/([a-f0-9]{{32}})/({MEDIA_ID})", path)
+            if not match:
+                return self.send_json({"error": "上传路径无效"}, 404)
+            ident, case_id = match.groups()
+            with space.lock:
+                selected = space.staged.get(ident)
+            if not selected or case_id not in {case["case_id"] for case in selected[0]}:
+                raise ValueError("上传任务或用例不存在")
+            data = self.body(MAX_CLIP_BYTES)
+            with (space.root / ident / "videos" / f"{case_id}.mp4").open("xb") as handle:
+                handle.write(data)
+            return self.send_json({"ok": True})
+
+        data = self.read_json()
+        if path == "/api/demo":
+            return self.send_json({"id": space.demo()})
+        if path == "/api/generate":
+            topic, count = data["topic"], data["count"]
+            if not isinstance(topic, str) or not topic.strip() or len(topic) > 1500 \
+                    or type(count) is not int or not 1 <= count <= 12:
+                raise ValueError("请输入主题和 1–12 条用例数量")
+            return self.send_json(generate_model_cases(judge_from(data["model"]), topic, count))
+        if path == "/api/verify-model":
+            return self.send_json({"model": verify_vision(judge_from(data["model"]))})
+        if path == "/api/prepare":
+            return self.send_json({"id": space.prepare(data["cases"], data["generator"])})
+        if path == "/api/start":
+            ident = data["id"]
+            if not isinstance(ident, str) or not re.fullmatch("[a-f0-9]{32}", ident):
+                raise ValueError("无效任务 ID")
+            space.start(ident, judge_from(data["model"]))
+            return self.send_json({"id": ident})
+        return self.send_json({"error": "接口不存在"}, 404)
+
+    def send_video(self, video):
+        size = video.stat().st_size
+        if not 0 < size <= MAX_CLIP_BYTES:
+            raise ValueError("视频大小无效")
+        match = re.fullmatch(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
+        if not match:
+            return self.send_bytes(video.read_bytes(), "video/mp4",
+                                   headers=(("Accept-Ranges", "bytes"),))
+        start = int(match[1])
+        end = min(int(match[2]), size - 1) if match[2] else size - 1
+        if not 0 <= start <= end:
+            return self.send_bytes(b"", "video/mp4", 416, (("Content-Range", f"bytes */{size}"),))
+        with video.open("rb") as handle:
+            handle.seek(start)
+            data = handle.read(end - start + 1)
+        self.send_bytes(data, "video/mp4", 206,
+                        (("Accept-Ranges", "bytes"), ("Content-Range", f"bytes {start}-{end}/{size}")))
+
+
+def serve(root, port, evaluate, launch=True):
+    with WorkspaceServer(port, Workspace(root, evaluate)) as server:
+        url = f"http://{server.host}"
+        print(f"VLM 工作台 → {url}", flush=True)
+        if launch:
+            webbrowser.open(url)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass

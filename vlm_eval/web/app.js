@@ -1,0 +1,448 @@
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const state = { history: [], jobs: [], dimensions: {}, run: null, runId: "", row: "",
+                view: "overview", model: null, cases: [], watched: "", returnToRun: false };
+const pages = { overview: "评测概览", badcases: "缺陷报告", compare: "版本对比" };
+const profiles = {
+  "chat-frames": ["https://api.openai.com/v1", "发送带时间戳的截图。音画同步项保留待复审。"],
+  "chat-video": ["https://dashscope.aliyuncs.com/compatible-mode/v1", "接口须支持 video_url 和 Base64 视频。"],
+  gemini: ["https://generativelanguage.googleapis.com/v1beta", "发送原生视频，由支持音画输入的 Gemini 裁判。"],
+};
+
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text != null) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+async function api(path, method = "GET", value) {
+  const init = { method };
+  if (method !== "GET") {
+    const json = method === "POST";
+    init.headers = { "X-VLM-Workspace": "1", "Content-Type": json ? "application/json" : "video/mp4" };
+    init.body = json ? JSON.stringify(value) : value;
+  }
+  const response = await fetch(path, init);
+  const content = response.headers.get("content-type") || "";
+  const body = content.includes("application/json") ? await response.json() : await response.text();
+  if (!response.ok) throw new Error(body.error || String(body));
+  return body;
+}
+
+function notice(message) {
+  $("notice").hidden = !message;
+  $("notice").textContent = message || "";
+}
+
+function download(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const link = el("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function setView(view) {
+  state.view = view;
+  $("breadcrumb").textContent = pages[view];
+  for (const key of Object.keys(pages)) $(key + "-panel").hidden = view !== key;
+  document.querySelectorAll(".nav-button").forEach((button) => {
+    const active = button.dataset.view === view;
+    button.classList.toggle("selected", active);
+    button.setAttribute("aria-current", active ? "page" : "false");
+  });
+  if (view === "badcases") showBadcases();
+}
+
+function displayName(name) {
+  return { "synthetic-baseline": "离线示例 · 基线", "synthetic-candidate": "离线示例 · 候选" }[name] || name;
+}
+
+function renderHistory() {
+  $("history-count").textContent = state.history.length;
+  const items = state.history.map((run) => {
+    const button = el("button", displayName(run.label), run.id === state.runId ? "selected" : "");
+    button.title = run.judge;
+    button.addEventListener("click", () => loadRun(run.id).then(() => setView("overview")).catch((e) => notice(e.message)));
+    return button;
+  });
+  if (!items.length) items.push(el("span", "暂无评测记录", "history-empty"));
+  $("history").replaceChildren(...items);
+  for (const id of ["baseline", "candidate"]) {
+    const select = $(id);
+    const previous = select.value;
+    const options = state.history.map((run) => new Option(displayName(run.label), run.id));
+    select.replaceChildren(new Option("选择评测记录", ""), ...options);
+    select.value = state.history.some((run) => run.id === previous) ? previous
+      : id === "baseline" ? (state.history.find((run) => run.id === "demo-baseline")?.id || "")
+        : (state.runId || "");
+  }
+}
+
+async function refresh() {
+  const next = await api("/api/state");
+  Object.assign(state, next);
+  const job = state.jobs.find((item) => item.id === state.watched);
+  if (job?.status === "running") {
+    notice("正在运行 " + displayName(job.label) + (job.total ? " · " + job.done + "/" + job.total : "…"));
+  } else if (job?.status === "error") {
+    notice("评测失败 · " + job.error);
+    state.watched = "";
+  } else if (state.watched && state.history.some((run) => run.id === state.watched)) {
+    const finished = state.watched;
+    state.watched = "";
+    await loadRun(finished);
+    setView("overview");
+    notice("");
+  } else if (!state.runId && state.history.length) {
+    await loadRun(state.history[0].id);
+  }
+  renderHistory();
+}
+
+function itemFlag(row) {
+  if (row.status === "error") return ["处理失败", "error"];
+  const values = Object.values(row.scores);
+  if (values.some((item) => item.score != null && item.score <= 2)) return ["低分缺陷", "bad"];
+  if (values.some((item) => item.status === "review")) return ["待复审", "review"];
+  return ["已评分", "scored"];
+}
+
+function showMetrics() {
+  const rows = state.run?.rows || [];
+  const successful = rows.filter((row) => row.status === "ok");
+  const values = [
+    ["用例总数", rows.length],
+    ["已评分用例", successful.filter((row) => Object.values(row.scores).some((item) => item.score != null)).length],
+    ["低分缺陷用例", successful.filter((row) => itemFlag(row)[1] === "bad").length],
+    ["待复审用例", successful.filter((row) => Object.values(row.scores).some((item) => item.status === "review")).length],
+  ];
+  $("metrics").replaceChildren(...values.map(([label, value]) => {
+    const item = el("div", null, "metric");
+    item.append(el("span", label), el("strong", state.run ? String(value).padStart(2, "0") : "—"));
+    return item;
+  }));
+}
+
+async function loadRun(id) {
+  const run = await api("/api/runs/" + id);
+  state.run = run;
+  state.runId = id;
+  state.row = (run.rows.find((row) => itemFlag(row)[1] === "bad") || run.rows[0])?.case.case_id || "";
+  $("run-caption").textContent = displayName(run.generator) + " · " + run.judge;
+  $("case-filter").value = "all";
+  showMetrics();
+  showRows();
+  showDetail();
+  showBadcases();
+  renderHistory();
+}
+
+function selectRow(id) {
+  state.row = id;
+  showRows();
+  showDetail();
+}
+
+function showRows() {
+  const rows = state.run?.rows || [];
+  const filter = $("case-filter").value;
+  const filtered = rows.filter((row) => filter === "all" ||
+    (filter === "review" && row.status === "ok" && Object.values(row.scores).some((item) => item.status === "review")) ||
+    itemFlag(row)[1] === filter);
+  $("table-empty").hidden = Boolean(filtered.length);
+  $("load-demo").hidden = Boolean(state.run);
+  $("table-subtitle").textContent = filtered.length + " 条用例";
+  $("case-rows").replaceChildren(...filtered.map((row) => {
+    const id = row.case.case_id;
+    const tr = el("tr", null, id === state.row ? "selected" : "");
+    const main = el("td");
+    const button = el("button", id);
+    if (id === state.row) button.setAttribute("aria-current", "true");
+    main.append(button);
+    tr.addEventListener("click", () => selectRow(id));
+    const grade = row.scores?.[row.case.focus]?.score;
+    const flag = el("td");
+    const [label, className] = itemFlag(row);
+    flag.append(el("span", label, "flag " + className));
+    tr.append(main, el("td", state.dimensions[row.case.focus] || row.case.focus),
+              el("td", grade == null ? "—" : grade + " / 5"), flag);
+    return tr;
+  }));
+}
+
+function showDetail() {
+  const panel = $("detail");
+  const row = state.run?.rows.find((record) => record.case.case_id === state.row);
+  const title = el("div", null, "panel-head");
+  const heading = el("div");
+  heading.append(el("h2", "证据预览"), el("p", row ? row.case.case_id : "请选择一条用例"));
+  title.append(heading);
+  panel.replaceChildren(title);
+  if (!row || row.status === "error") {
+    panel.append(el("p", row?.error || "运行评测后可查看视频和时间戳。", "detail-placeholder"));
+    return;
+  }
+  const video = el("video");
+  video.controls = true;
+  video.playsInline = true;
+  video.preload = "metadata";
+  video.src = "/api/runs/" + state.runId + "/video/" + row.case.case_id;
+  const details = el("div", null, "score-list");
+  for (const [key, item] of Object.entries(row.scores)) {
+    const entry = el("details");
+    entry.open = key === row.case.focus;
+    const label = el("summary", state.dimensions[key] || key);
+    const score = item.score == null ? (item.status === "review" ? "待复审" : "不适用") : item.score + " / 5";
+    label.append(el("b", score));
+    entry.append(label, el("p", item.reason));
+    for (const evidence of item.evidence) {
+      const line = el("div", null, "evidence");
+      const seek = el("button", Number(evidence.start_s).toFixed(2) + "s", "timestamp");
+      seek.setAttribute("aria-label", "跳到 " + evidence.start_s + " 秒");
+      seek.addEventListener("click", () => {
+        const jump = () => { video.currentTime = evidence.start_s; };
+        if (video.readyState) jump();
+        else video.addEventListener("loadedmetadata", jump, { once: true });
+      });
+      line.append(seek, el("span", evidence.observation));
+      entry.append(line);
+    }
+    details.append(entry);
+  }
+  panel.append(video, details);
+}
+
+function showBadcases() {
+  const groups = new Map();
+  $("download-report").disabled = !state.run;
+  for (const row of state.run?.rows || []) {
+    if (row.status !== "ok") continue;
+    for (const [key, item] of Object.entries(row.scores)) {
+      if (item.score == null || item.score > 2) continue;
+      for (const tag of item.tags.length ? item.tags : ["unclassified"]) {
+        const name = (state.dimensions[key] || key) + " / " + tag;
+        if (!groups.has(name)) groups.set(name, []);
+        groups.get(name).push([row.case.case_id, item]);
+      }
+    }
+  }
+  const panels = [...groups].sort((a, b) => b[1].length - a[1].length).map(([name, items]) => {
+    const group = el("article", null, "group");
+    const head = el("div", null, "panel-head");
+    head.append(el("h2", name), el("span", items.length + " 条"));
+    const list = el("ul");
+    for (const [id, item] of items) {
+      const entry = el("li");
+      const button = el("button", id);
+      button.addEventListener("click", () => { setView("overview"); $("case-filter").value = "all"; selectRow(id); });
+      entry.append(button, el("span", " · " + item.score + " / 5 · " + item.reason));
+      if (item.evidence.length) {
+        entry.append(el("small", item.evidence.map((e) => e.start_s + "–" + e.end_s + "s " + e.observation).join("；")));
+      }
+      list.append(entry);
+    }
+    group.append(head, list);
+    return group;
+  });
+  $("badcases").replaceChildren(...(panels.length ? panels : [el("p", "当前评测没有低分缺陷。", "empty")]));
+}
+
+function modelHint() {
+  const mode = $("provider").value;
+  $("base-url").placeholder = profiles[mode][0];
+  $("model-hint").textContent = profiles[mode][1];
+  $("audio-option").hidden = mode !== "chat-video";
+  $("model-feedback").hidden = true;
+}
+
+async function discover() {
+  $("rescan").disabled = true;
+  $("discover-results").textContent = "正在检测 Ollama、LM Studio 和本机兼容服务…";
+  try {
+    const servers = await api("/api/discover");
+    const buttons = servers.flatMap((server) => server.models.map((model) => {
+      const button = el("button", server.label + " · " + model, "detected");
+      button.type = "button";
+      button.addEventListener("click", () => {
+        $("provider").value = "chat-frames";
+        $("base-url").value = server.base_url;
+        $("model-id").value = model;
+        $("api-key").value = "";
+        modelHint();
+        $("model-id").focus();
+      });
+      return button;
+    }));
+    $("discover-results").replaceChildren(...(buttons.length ? buttons :
+      [el("p", "尚未发现运行中的模型。启动本机服务并加载视觉模型后可重新检测。")]));
+  } catch (error) {
+    $("discover-results").textContent = error.message;
+  } finally {
+    $("rescan").disabled = false;
+  }
+}
+
+function openModel(continueRun = false) {
+  state.returnToRun = continueRun;
+  if (!$("model-dialog").open) $("model-dialog").showModal();
+  discover();
+}
+
+function updateCases(cases) {
+  if (!Array.isArray(cases) || cases.some((item) => !item || typeof item.case_id !== "string" ||
+      typeof item.prompt !== "string" || typeof item.check !== "string")) throw new Error("用例 JSON 格式无效");
+  state.cases = cases;
+  $("cases-label").textContent = "查看 " + cases.length + " 条用例";
+  $("case-preview").replaceChildren(...cases.slice(0, 24).map((item) => {
+    const node = el("div", null, "case-line");
+    node.append(el("b", item.case_id), el("span", item.prompt), el("p", item.check));
+    return node;
+  }));
+  updateUploads();
+}
+
+function matchedFiles() {
+  const files = new Map();
+  for (const file of $("videos").files) {
+    if (/\.mp4$/i.test(file.name)) files.set(file.name.replace(/\.mp4$/i, ""), file);
+  }
+  return state.cases.filter((item) => files.has(item.case_id)).map((item) => [item, files.get(item.case_id)]);
+}
+
+function updateUploads() {
+  $("run-feedback").textContent = $("videos").files.length
+    ? "已匹配 " + matchedFiles().length + " / " + $("videos").files.length + " 个文件名"
+    : "";
+}
+
+async function openRun() {
+  if (!state.model) return openModel(true);
+  $("selected-model-label").textContent = "裁判 · " + state.model.model;
+  if (!state.cases.length) updateCases(await api("/api/cases"));
+  if (!$("run-dialog").open) $("run-dialog").showModal();
+}
+
+async function loadDemo() {
+  $("load-demo").disabled = true;
+  try {
+    const result = await api("/api/demo", "POST", {});
+    state.watched = result.id;
+    notice("正在生成离线音画实验…");
+    await refresh();
+  } catch (error) {
+    notice(error.message);
+  } finally {
+    $("load-demo").disabled = false;
+  }
+}
+
+document.querySelectorAll("[data-view]").forEach((item) => item.addEventListener("click", () => setView(item.dataset.view)));
+document.querySelectorAll("[data-close]").forEach((item) => item.addEventListener("click", () => $(item.dataset.close).close()));
+$("case-filter").addEventListener("change", showRows);
+$("load-demo").addEventListener("click", loadDemo);
+$("new-run").addEventListener("click", () => openRun().catch((e) => notice(e.message)));
+$("open-model").addEventListener("click", () => openModel());
+$("provider").addEventListener("change", () => {
+  if (Object.values(profiles).some(([url]) => url === $("base-url").value)) $("base-url").value = "";
+  modelHint();
+});
+$("rescan").addEventListener("click", discover);
+function modelSettings() {
+  return { provider: $("provider").value, base_url: $("base-url").value.trim(),
+    model: $("model-id").value.trim(), api_key: $("api-key").value.trim(),
+    audio: $("send-audio").checked, recheck: $("recheck").checked };
+}
+$("verify-model").addEventListener("click", async () => {
+  if (!$("model-form").reportValidity()) return;
+  const feedback = $("model-feedback");
+  feedback.hidden = false;
+  feedback.textContent = "正在用合成画面验证视觉输入…";
+  $("verify-model").disabled = true;
+  try {
+    const result = await api("/api/verify-model", "POST", { model: modelSettings() });
+    feedback.textContent = "视觉输入验证通过 · " + result.model;
+  } catch (error) { feedback.textContent = error.message; }
+  finally { $("verify-model").disabled = false; }
+});
+$("model-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  state.model = modelSettings();
+  $("model-button-text").textContent = state.model.model;
+  $("model-button-text").title = state.model.model;
+  $("model-indicator").classList.add("filled");
+  $("model-dialog").close();
+  if (state.returnToRun) openRun().catch((e) => notice(e.message));
+});
+$("default-cases").addEventListener("click", async () => {
+  try { updateCases(await api("/api/cases")); }
+  catch (error) { $("run-feedback").textContent = error.message; }
+});
+$("download-cases").addEventListener("click", () =>
+  download("cases.json", JSON.stringify(state.cases, null, 2), "application/json"));
+$("import-cases").addEventListener("change", async (event) => {
+  try {
+    const [file] = event.target.files;
+    if (file) updateCases(JSON.parse((await file.text()).replace(/^\uFEFF/, "")));
+  } catch (error) { $("run-feedback").textContent = error.message; }
+});
+$("videos").addEventListener("change", updateUploads);
+$("generate").addEventListener("click", async () => {
+  const topic = $("topic").value.trim();
+  if (!topic) { $("topic").focus(); return; }
+  $("generate").disabled = true;
+  $("start-run").disabled = true;
+  $("run-feedback").textContent = "正在生成测试用例…";
+  try {
+    updateCases(await api("/api/generate", "POST", {
+      topic, count: Number($("case-count").value), model: state.model,
+    }));
+    $("run-feedback").textContent = "已生成 " + state.cases.length + " 条用例。下载清单后按 ID 准备视频。";
+  } catch (error) { $("run-feedback").textContent = error.message; }
+  finally { $("generate").disabled = false; $("start-run").disabled = false; }
+});
+$("run-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const matched = matchedFiles();
+  if (!matched.length) { $("run-feedback").textContent = "请上传至少一个文件名与用例匹配的 MP4。"; return; }
+  $("start-run").disabled = true;
+  $("generate").disabled = true;
+  try {
+    const { id } = await api("/api/prepare", "POST", {
+      cases: matched.map(([item]) => item), generator: $("generator").value,
+    });
+    for (const [item, file] of matched) {
+      $("run-feedback").textContent = "正在上传 " + file.name + "…";
+      await api("/api/upload/" + id + "/" + item.case_id, "PUT", file);
+    }
+    await api("/api/start", "POST", { id, model: state.model });
+    state.watched = id;
+    notice("评测已开始…");
+    $("run-dialog").close();
+    setView("overview");
+  } catch (error) { $("run-feedback").textContent = error.message; }
+  finally { $("start-run").disabled = false; $("generate").disabled = false; }
+});
+$("download-report").addEventListener("click", async () => {
+  try { download("badcases.md", await api("/api/runs/" + state.runId + "/report"), "text/markdown"); }
+  catch (error) { notice(error.message); }
+});
+$("compare-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const names = new URLSearchParams({ baseline: $("baseline").value, candidate: $("candidate").value });
+  $("comparison").replaceChildren(el("p", "正在比较…", "empty"));
+  try {
+    const data = await api("/api/compare?" + names);
+    $("comparison").replaceChildren(el("div", data.report, "comparison"));
+  } catch (error) { $("comparison").replaceChildren(el("p", error.message, "notice")); }
+});
+
+modelHint();
+showMetrics();
+showRows();
+showDetail();
+refresh().then(() => { if (!state.history.length && !state.jobs.length) loadDemo(); }).catch((e) => notice(e.message));
+setInterval(() => refresh().catch((e) => notice(e.message)), 2500);

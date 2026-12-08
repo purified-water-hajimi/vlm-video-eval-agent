@@ -32,6 +32,26 @@ VLM 容易依靠静态画面猜测时间顺序。运动与物理判据应引用�
 查看 runs/showcase/candidate.md 的缺陷分组，以及 runs/showcase/regression.md 的逐项回归。
 离线演示只验证这类受控音画同步事件及报告流程。其余维度标为待复审。
 
+## 黑白评测工作台
+
+    python -m vlm_eval gui
+
+从项目目录运行，默认在 127.0.0.1:8765 打开。首次进入会生成离线样例，可查看分数、点击时间戳定位证据、下载 Markdown 缺陷报告或比较样例版本。
+
+1. **连接模型。** 工作台检测运行中的 Ollama（11434）、LM Studio（1234）及常见的本机兼容服务（8000）。其他端口、云端服务或受认证保护的本机服务可以手动填 Base URL、模型 ID 和 API Key。
+2. **生成用例。** 用内置规则、导入 JSON，或填写主题由所选模型生成 1–12 条用例。下载清单后，使用待测视频生成器生成 MP4，并按 case_id.mp4 命名。
+3. **逐项评分。** 上传要评测的视频。正式评分前，裁判先回答两个合成色块的顺序，用于检测接口是否能看图或读视频。API Key 仅保留在内存中；用例、视频和结果默认写入 runs/workspace。
+4. **查看缺陷。** 工作台按维度与受控标签聚合 1–2 分样本。一条用例可以进入多个组，报告分别给出用例数和标签命中数。处理失败与待复审单独显示。
+
+| API 协议 | 发送内容 | 音画同步 |
+| --- | --- | --- |
+| Gemini 视频 | 原始 MP4 | 模型必须支持音视频输入 |
+| OpenAI 兼容抽帧 | 带时间戳的顺序图片 | 有音轨时留待复审 |
+| OpenAI 兼容视频 | Base64 MP4 的 video_url | 模型明确支持音频理解时可启用 |
+
+模型发现只说明本机服务报告了该模型，是否能看图由视觉验证检查。视觉验证只检查基础输入能力，六维质量和音画判断仍需对照实际素材验收。FFprobe 能独立识别要求声音却没有音轨的情况。当前的 badcase 聚合基于受控标签。
+[Ollama 模型列表](https://docs.ollama.com/api/tags) · [LM Studio 兼容模型列表](https://lmstudio.ai/docs/developer/openai-compat/models) · [OpenAI 视觉输入](https://platform.openai.com/docs/guides/images-vision) · [阿里云视频输入](https://www.alibabacloud.com/help/en/model-studio/vision)
+
 ## 评测自己的视频
 
 先生成用例，把每条 prompt 交给待测生成器，再按 case_id 保存 MP4。JSON 用例中的 focus 和 check 用于指定专项判据。候选与基线共用一份用例。使用设有 GEMINI_API_KEY 或 GOOGLE_API_KEY 的终端，替换 MODEL_ID 为账户可用且支持视频及结构化 JSON 的 Gemini 模型。
@@ -42,7 +62,9 @@ VLM 容易依靠静态画面猜测时间顺序。运动与物理判据应引用�
     python -m vlm_eval report candidate.json badcases.md
     python -m vlm_eval compare baseline.json candidate.json regression.md --fail-on-regression
 
-评测会把对应的输入 MP4 和用例文字发送给 Gemini。单条视频上限为 60 秒和 12 MiB，请在使用隐私或受限素材前确认有上传授权。该流程保留原始评分、判据、时间戳、裁判版本、视频 SHA-256 和失败原因。部分视频处理失败时仍写出结果，命令返回 2。compare 在检测到指定分差的回归时返回 3，适合用于迭代检查。
+其他 API 可以通过 --provider chat-frames 或 --provider chat-video 切换，配合 --base-url、--model、--api-key-env 指定模型和凭据。兼容视频模式可用 --audio 启用音画评测。默认仍为 Gemini。
+
+评测会把所选协议需要的媒体和用例文字发送给对应端点。单条视频上限为 60 秒和 12 MiB，抽帧模式首轮最多 12 张、复核最多 24 张。该流程保留原始评分、判据、时间戳、裁判版本、视频 SHA-256 和失败原因。部分视频处理失败时仍写出结果，命令返回 2。compare 在检测到指定分差的回归时返回 3，适合用于迭代检查。
 [Gemini 视频输入](https://ai.google.dev/gemini-api/docs/video-understanding) · [结构化输出](https://ai.google.dev/gemini-api/docs/structured-output) · [FFprobe](https://ffmpeg.org/ffprobe.html)
 
 首轮以 4 fps 抽样。指令、主体、运动、物理、音画等维度如果仍待复审，Agent 只为这些维度追加一轮 8 fps 复核。

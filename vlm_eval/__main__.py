@@ -7,11 +7,12 @@ from pathlib import Path
 
 from .calibration import calibrate, export_labels, load_labels
 from .cases import RUBRIC_VERSION, load_cases, write_json
-from .judge import JUDGE_VERSION, GeminiJudge, JudgeError, probe, score_clip
+from .judge import JUDGE_VERSION, probe, score_clip
+from .providers import make_judge, verify_vision
 from .reports import compare, load_run, summarize, write_report
 
 
-def evaluate(cases, videos, judge, generator):
+def evaluate(cases, videos, judge, generator, progress=None):
     rows = []
     for case in cases:
         video = videos / f"{case['case_id']}.mp4"
@@ -26,21 +27,32 @@ def evaluate(cases, videos, judge, generator):
         except (OSError, ValueError) as exc:
             row.update(status="error", error=str(exc))
         rows.append(row)
-    return {"format_version": 1, "rubric_version": RUBRIC_VERSION,
+        if progress:
+            progress(len(rows), len(cases))
+    result = {"format_version": 1, "rubric_version": RUBRIC_VERSION,
             "judge_version": JUDGE_VERSION, "judge": judge.name,
             "recheck": getattr(judge, "recheck", False),
             "generator": generator, "rows": rows}
+    if hasattr(judge, "provider"):
+        result.update(provider=judge.provider, backend=judge.backend,
+                      audio_supported=getattr(judge, "audio_supported", True))
+    return result
 
 
 def run_live(args):
     cases = load_cases(args.cases)
     if args.output.exists():
         raise ValueError(f"结果文件已存在：{args.output}")
-    api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
-    if not api_key:
-        raise JudgeError("请通过环境变量 GEMINI_API_KEY 提供 Gemini API 凭据")
-    result = evaluate(cases, args.videos,
-                      GeminiJudge(args.model, api_key, recheck=not args.no_recheck), args.generator)
+    env_names = [args.api_key_env] if args.api_key_env else {
+        "gemini": ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
+        "chat-frames": ["OPENAI_API_KEY"],
+        "chat-video": ["DASHSCOPE_API_KEY", "OPENAI_API_KEY"],
+    }[args.provider]
+    key = next((os.environ[name] for name in env_names if os.environ.get(name)), "")
+    judge = make_judge(args.provider, args.model, key, base_url=args.base_url,
+                       recheck=not args.no_recheck, audio=args.audio)
+    verify_vision(judge)
+    result = evaluate(cases, args.videos, judge, args.generator)
     write_json(args.output, result)
     failed = sum(row["status"] != "ok" for row in result["rows"])
     print(f"{len(result['rows']) - failed}/{len(result['rows'])} 个视频返回评测结果 → {args.output}")
@@ -80,14 +92,25 @@ def demo_run(args):
     return 0
 
 
+def gui_run(args):
+    from .gui import serve
+
+    serve(args.storage, args.port, evaluate, launch=not args.no_browser)
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    live = commands.add_parser("evaluate", help="用 Gemini 评测已有视频")
+    live = commands.add_parser("evaluate", help="用所选模型评测已有视频")
     live.add_argument("cases", type=Path)
     live.add_argument("videos", type=Path)
     live.add_argument("output", type=Path)
     live.add_argument("--model", required=True)
+    live.add_argument("--provider", choices=("gemini", "chat-frames", "chat-video"), default="gemini")
+    live.add_argument("--base-url", default="")
+    live.add_argument("--api-key-env", help="读取 API Key 的环境变量名称")
+    live.add_argument("--audio", action="store_true", help="兼容视频接口的模型支持音频理解")
     live.add_argument("--generator", required=True, help="被评测的视频生成器或版本标签")
     live.add_argument("--no-recheck", action="store_true", help="关闭高帧率复核")
     live.set_defaults(handler=run_live)
@@ -120,6 +143,12 @@ def main():
     demo = commands.add_parser("demo", help="生成可控视频并运行离线音画同步实验")
     demo.add_argument("output", type=Path)
     demo.set_defaults(handler=demo_run)
+
+    gui = commands.add_parser("gui", help="启动本地黑白评测工作台")
+    gui.add_argument("--port", type=int, default=8765)
+    gui.add_argument("--storage", type=Path, default=Path("runs/workspace"))
+    gui.add_argument("--no-browser", action="store_true")
+    gui.set_defaults(handler=gui_run)
 
     args = parser.parse_args()
     try:
