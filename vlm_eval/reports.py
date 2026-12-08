@@ -6,6 +6,7 @@ from collections import defaultdict
 from statistics import mean
 
 from .cases import RUBRIC
+from .checklist import LABELS
 
 
 def load_run(path):
@@ -55,6 +56,15 @@ def summarize(run, threshold):
             if item["status"] == "scored" and item["score"] <= threshold:
                 for tag in item["tags"] or ["unclassified"]:
                     groups[dimension, tag].append((case_id, item))
+            elif item.get("critical_failure"):
+                by_tag = defaultdict(list)
+                for rule in item["checks"]:
+                    if rule["critical"] and rule["verdict"] == "fail":
+                        by_tag[rule["tag"]].append(rule)
+                for tag, rules in by_tag.items():
+                    detail = {**item, "reason": "；".join(rule["reason"] for rule in rules),
+                              "evidence": [span for rule in rules for span in rule["evidence"]]}
+                    groups[dimension, tag].append((case_id, detail))
         score = f"{mean(values):.2f}" if values else "—"
         lines.append(
             f"| {title} | {len(values)} | {sum(i['status'] == 'review' for _, i in items)} | "
@@ -64,18 +74,39 @@ def summarize(run, threshold):
         if row["status"] == "error":
             errors.append((row["case"]["case_id"], row["error"]))
 
-    lines += ["", f"## Badcase 分组（≤ {threshold} 分）", "",
+    lines += ["", f"## Badcase 分组（≤ {threshold} 分或已证实的关键失败）", "",
               f"{len({case_id for entries in groups.values() for case_id, _ in entries})} 个用例，"
               f"{len(groups)} 个缺陷组，{sum(map(len, groups.values()))} 条标签命中。"
               "同一用例可以进入多个组。"]
     for (dimension, tag), entries in sorted(groups.items(), key=lambda x: (-len(x[1]), x[0])):
         lines += ["", f"### {RUBRIC[dimension][0]} / {cell(tag)}（{len(entries)}）", ""]
-        for case_id, item in sorted(entries, key=lambda x: (x[1]["score"], x[0])):
+        for case_id, item in sorted(entries, key=lambda x: (x[1]["score"] or 6, x[0])):
             evidence = "；".join(
                 f"{e['start_s']:.2f}–{e['end_s']:.2f}s {cell(e['observation'])}"
                 for e in item["evidence"]
             )
-            lines.append(f"- {cell(case_id)} · {item['score']}/5 · {cell(item['reason'])} · {evidence}")
+            score = f"{item['score']}/5" if item["score"] is not None else "维度待复审"
+            lines.append(f"- {cell(case_id)} · {score} · {cell(item['reason'])} · {evidence}")
+    check_rows = [
+        (row["case"]["case_id"], dimension, item)
+        for row in rows if row["status"] == "ok"
+        for dimension, item in row["scores"].items() if item.get("checks")
+    ]
+    if check_rows:
+        lines += ["", "## 专项判据明细", ""]
+        for case_id, dimension, item in check_rows:
+            coverage = item["coverage"]
+            limit = " · 有关键项失败" if item["critical_failure"] else ""
+            lines += [f"### {cell(case_id)} · {RUBRIC[dimension][0]} · 已判定权重 "
+                      f"{coverage['rated']}/{coverage['total']}{limit}", ""]
+            for check in item["checks"]:
+                critical = " · 关键项" if check["critical"] else ""
+                timecodes = "；".join(f"{span['start_s']:.2f}–{span['end_s']:.2f}s "
+                                    f"{cell(span['observation'])}" for span in check["evidence"])
+                lines.append(f"- {cell(check['id'])} · {LABELS[check['verdict']]} · "
+                             f"权重 {check['weight']}{critical} · {cell(check['reason'])}"
+                             + (f" · {timecodes}" if timecodes else ""))
+            lines.append("")
     lines += ["", f"## 待复审（{len(review)}）", ""]
     lines += [f"- {cell(case_id)} · {title} · {cell(reason)}" for case_id, title, reason in review]
     lines += ["", f"## 处理失败（{len(errors)}）", ""]

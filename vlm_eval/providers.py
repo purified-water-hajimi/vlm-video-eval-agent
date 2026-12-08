@@ -202,8 +202,8 @@ class ChatJudge(AdaptiveJudge):
                       "fps": fps}], f"请求每秒采样 {fps} 帧")
         return image_parts(source, media["duration_s"], fps)
 
-    def payload(self, parts, instruction, dimensions):
-        schema = json.dumps(criteria(dimensions), ensure_ascii=False)
+    def payload(self, parts, instruction, dimensions, case=None):
+        schema = json.dumps(criteria(dimensions, case), ensure_ascii=False)
         return {"model": self.name, "stream": False, "messages": [{
             "role": "user", "content": [
                 {"type": "text", "text": instruction + "\n只返回符合以下结构的 JSON 对象：" + schema},

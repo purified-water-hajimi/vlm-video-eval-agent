@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 RUBRIC_VERSION = "1"
+CHECKLIST_VERSION = "2"
 RUBRIC = {
     "instruction": ("指令遵循", "主体、属性、动作及先后顺序是否满足提示词",
                     ("missing_requirement", "wrong_attribute", "wrong_order")),
@@ -79,8 +80,29 @@ def validate_cases(cases):
             raise ValueError(f"无效或重复的 case_id：{case_id}")
         if case["focus"] not in RUBRIC:
             raise ValueError(f"未知重点维度：{case['focus']}")
+        if "expects_audio" in case and type(case["expects_audio"]) is not bool:
+            raise ValueError("expects_audio 须为布尔值")
+        if "criteria" in case:
+            validate_rules(case["criteria"])
         seen.add(case_id)
     return cases
+
+
+def validate_rules(rules):
+    if not isinstance(rules, list) or not 1 <= len(rules) <= 18:
+        raise ValueError("专项用例须包含 1–18 条判据")
+    seen = set()
+    for rule in rules:
+        if not isinstance(rule, dict) or set(rule) != {"id", "dimension", "check", "weight", "critical"}:
+            raise ValueError("专项判据字段不完整")
+        ident, dimension, check = (rule[key] for key in ("id", "dimension", "check"))
+        if (not isinstance(ident, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,39}", ident)
+                or ident in seen or not isinstance(dimension, str) or dimension not in RUBRIC
+                or not isinstance(check, str) or not check.strip() or len(check) > 600
+                or type(rule["weight"]) is not int or not 1 <= rule["weight"] <= 5
+                or type(rule["critical"]) is not bool):
+            raise ValueError("专项判据有无效的 ID、维度、说明、权重或关键标记")
+        seen.add(ident)
 
 
 def write_json(path, value):
