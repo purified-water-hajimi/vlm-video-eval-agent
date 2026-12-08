@@ -102,16 +102,30 @@
     <div class="dialog-inner">
       <div class="dialog-head"><div><h2>新建评测</h2><p id="selected-model-label"></p></div><button type="button" class="icon-button" data-close="run-dialog" aria-label="关闭">×</button></div>
       <form id="run-form" class="stack">
-        <label>生成器 / 版本<input id="generator" placeholder="例如 generator-v2" required maxlength="120"></label>
-        <label>画风分类<select id="run-category"><option value="general">通用</option></select></label>
-        <fieldset><legend>测试用例</legend>
+        <label>视频来源<select id="video-source">
+          <option value="local">本地生成章鱼样片</option>
+          <option value="wan">万相 · 按用例生成视频</option>
+          <option value="upload">上传已有 MP4</option>
+        </select></label>
+        <p class="field-note" id="local-video-hint">直接渲染「月球邮局的章鱼」卡通短片，可用内置音画测量立即评测。</p>
+        <label id="generator-version" hidden>生成器 / 版本<input id="generator" placeholder="例如 generator-v2" maxlength="120"></label>
+        <label id="category-option" hidden>画风分类<select id="run-category"><option value="general">通用</option></select></label>
+        <fieldset id="case-options" hidden><legend>测试用例</legend>
           <div class="split"><input id="topic" maxlength="1500" placeholder="输入主题，让模型生成用例" aria-label="用例主题"><input id="case-count" aria-label="生成数量" title="生成数量" type="number" min="1" max="12" value="6"><button type="button" class="outline compact" id="generate">模型生成</button></div>
           <div class="case-actions"><button type="button" id="default-cases" class="text-button">使用内置用例</button><label class="text-button import-label">导入 JSON<input type="file" id="import-cases" accept=".json,application/json"></label><button type="button" id="download-cases" class="text-button">下载用例 ↓</button></div>
           <details><summary id="cases-label">加载用例中</summary><div id="case-preview"></div></details>
         </fieldset>
-        <label class="upload">选择 MP4 文件<input id="videos" type="file" accept=".mp4,video/mp4" multiple><small>文件名用 case_id.mp4，可只上传本次要评测的用例。</small></label>
+        <fieldset id="wan-options" class="stack" hidden disabled><legend>万相文生视频</legend>
+          <label>服务域名<input id="wan-url" maxlength="250" placeholder="https://dashscope.aliyuncs.com" spellcheck="false"></label>
+          <label>万相 API Key<input id="wan-key" type="password" autocomplete="new-password" placeholder="也可使用服务环境里的 DASHSCOPE_API_KEY"></label>
+          <label>时长（秒）<input id="wan-duration" type="number" min="2" max="15" value="5" required></label>
+          <p class="field-note" id="wan-request-count"></p>
+          <div id="wan-case-list" class="case-picker" aria-label="选择要生成视频的用例"></div>
+        </fieldset>
+        <label class="upload" id="upload-option" hidden>选择 MP4 文件<input id="videos" type="file" accept=".mp4,video/mp4" multiple><small>文件名用 case_id.mp4，可只上传本次要评测的用例。</small></label>
+        <label class="tick" id="auto-score-option"><input id="auto-score" type="checkbox" checked>生成后自动评分</label>
         <p id="run-feedback" class="field-note" role="status"></p>
-        <button id="start-run" class="primary">开始评分</button>
+        <button id="start-run" class="primary">生成 MP4 并评分</button>
       </form>
     </div>
   </dialog>

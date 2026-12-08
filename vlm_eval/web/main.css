@@ -56,3 +56,5 @@ dialog{width:min(560px,calc(100% - 24px));max-height:calc(100vh - 24px);padding:
 .criterion{background:#f7f7f4;border:1px solid var(--line);border-radius:5px;padding:8px 9px;margin:7px 0}
 .criterion-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:12px}
 .criterion-head small{color:var(--muted)}.score-list .criterion p{margin:5px 0}
+.case-picker{max-height:120px;overflow:auto;display:grid;gap:6px}.case-picker .tick{font:12px var(--mono);overflow-wrap:anywhere}
+.video-download{display:block;padding:9px 15px;color:inherit;font-size:12px;text-underline-offset:3px;border-bottom:1px solid var(--line)}
