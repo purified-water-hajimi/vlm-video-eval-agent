@@ -45,6 +45,10 @@ VLM 容易依靠静态画面猜测时间顺序。运动与物理判据应引用�
 评测会把对应的输入 MP4 和用例文字发送给 Gemini。单条视频上限为 60 秒和 12 MiB，请在使用隐私或受限素材前确认有上传授权。该流程保留原始评分、判据、时间戳、裁判版本、视频 SHA-256 和失败原因。部分视频处理失败时仍写出结果，命令返回 2。compare 在检测到指定分差的回归时返回 3，适合用于迭代检查。
 [Gemini 视频输入](https://ai.google.dev/gemini-api/docs/video-understanding) · [结构化输出](https://ai.google.dev/gemini-api/docs/structured-output) · [FFprobe](https://ffmpeg.org/ffprobe.html)
 
+首轮以 4 fps 抽样。指令、主体、运动、物理、音画等维度如果仍待复审，Agent 只为这些维度追加一轮 8 fps 复核。
+结果保存复核维度、成功补齐的维度以及复核失败原因。只有实际模型版本一致才将复核分数写回该用例。
+可用 --no-recheck 跳过复核。两次回归比较须用同一复核设置。
+
 ## 人评对齐
 
     python -m vlm_eval export-labels candidate.json human-labels.csv

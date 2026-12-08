@@ -96,6 +96,7 @@ def calibrate(run, labels):
         raise ValueError("同一校准批次出现多个实际裁判版本")
     result = {"actual_model": next(iter(models), None), "judge": run["judge"],
               "rubric_version": run["rubric_version"], "judge_version": run["judge_version"],
+              "recheck": run.get("recheck", False),
               "method": "per_dimension_mean_residual_clipped_to_1_5",
               "min_fit_samples": MIN_FIT_SAMPLES, "unpaired_labels": unpaired, "dimensions": {}}
     for key in RUBRIC:

@@ -19,13 +19,16 @@ def evaluate(cases, videos, judge, generator):
         try:
             media = probe(video)
             row["video_sha256"] = hashlib.sha256(video.read_bytes()).hexdigest()
-            scores, actual_model = score_clip(judge, case, video, media)
+            scores, actual_model, recheck = score_clip(judge, case, video, media)
             row.update(status="ok", media=media, scores=scores, actual_model=actual_model)
+            if recheck is not None:
+                row["recheck"] = recheck
         except (OSError, ValueError) as exc:
             row.update(status="error", error=str(exc))
         rows.append(row)
     return {"format_version": 1, "rubric_version": RUBRIC_VERSION,
             "judge_version": JUDGE_VERSION, "judge": judge.name,
+            "recheck": getattr(judge, "recheck", False),
             "generator": generator, "rows": rows}
 
 
@@ -36,7 +39,8 @@ def run_live(args):
     api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
     if not api_key:
         raise JudgeError("请通过环境变量 GEMINI_API_KEY 提供 Gemini API 凭据")
-    result = evaluate(cases, args.videos, GeminiJudge(args.model, api_key), args.generator)
+    result = evaluate(cases, args.videos,
+                      GeminiJudge(args.model, api_key, recheck=not args.no_recheck), args.generator)
     write_json(args.output, result)
     failed = sum(row["status"] != "ok" for row in result["rows"])
     print(f"{len(result['rows']) - failed}/{len(result['rows'])} 个视频返回评测结果 → {args.output}")
@@ -85,6 +89,7 @@ def main():
     live.add_argument("output", type=Path)
     live.add_argument("--model", required=True)
     live.add_argument("--generator", required=True, help="被评测的视频生成器或版本标签")
+    live.add_argument("--no-recheck", action="store_true", help="关闭高帧率复核")
     live.set_defaults(handler=run_live)
 
     report = commands.add_parser("report", help="按维度和标签汇总 badcase")

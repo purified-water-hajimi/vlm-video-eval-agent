@@ -1,8 +1,8 @@
 """Generate and measure controlled flash/beep clips without a cloud model."""
 
 import subprocess
+import sys
 from array import array
-from pathlib import Path
 
 from .cases import write_json
 from .reports import compare, summarize, write_report
@@ -64,14 +64,13 @@ class FlashBeepJudge:
         result = {key: review("本地演示裁判仅支持标准闪光和提示音的时差测量")
                   for key in dimensions}
         if "av_sync" not in result:
-            return result, self.name
+            return result, self.name, None
         pixels = ffmpeg("-i", str(video), "-an", "-vf", f"fps={RATE},scale=1:1,format=gray",
                         "-c:v", "rawvideo", "-threads:v", "1", "-f", "rawvideo", "-")
         pcm = ffmpeg("-i", str(video), "-vn", "-ac", "1", "-ar", str(AUDIO_RATE),
                      "-c:a", "pcm_s16le", "-f", "s16le", "-")
         samples = array("h")
         samples.frombytes(pcm)
-        import sys
         if sys.byteorder != "little":
             samples.byteswap()
         flashes = onsets((level > 180 for level in pixels), 1 / RATE)
@@ -81,7 +80,7 @@ class FlashBeepJudge:
         )
         if len(flashes) != 3 or len(beeps) != 3:
             result["av_sync"] = review("可检测闪光或提示音的事件数不等于三")
-            return result, self.name
+            return result, self.name, None
         pairs = list(zip(flashes, beeps))
         delta = max((round(beep - flash, 3) for flash, beep in pairs), key=abs)
         score = next((5 - i for i, limit in enumerate((0.08, 0.18, 0.30, 0.40))
@@ -96,7 +95,7 @@ class FlashBeepJudge:
                 for flash, beep in pairs
             ],
         }
-        return result, self.name
+        return result, self.name, None
 
 
 def run_demo(output, evaluate):

@@ -82,8 +82,8 @@ def summarize(run, threshold):
 
 
 def compare(baseline, candidate, min_drop):
-    for key in ("rubric_version", "judge_version", "judge"):
-        if baseline[key] != candidate[key]:
+    for key in ("rubric_version", "judge_version", "judge", "recheck"):
+        if baseline.get(key) != candidate.get(key):
             raise ValueError(f"两次评测的 {key} 不同，无法直接比较")
     before = {r["case"]["case_id"]: r for r in baseline["rows"]}
     after = {r["case"]["case_id"]: r for r in candidate["rows"]}

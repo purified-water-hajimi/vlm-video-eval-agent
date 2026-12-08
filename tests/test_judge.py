@@ -1,3 +1,4 @@
+import json
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -11,6 +12,16 @@ def scores(dimensions):
               "evidence": [{"start_s": 0, "end_s": 1, "observation": "观察到主体持续出现"}]}
         for key in dimensions
     }
+
+
+def response(result, version="fixture-1"):
+    return {"candidates": [{"finishReason": "STOP", "content": {
+        "parts": [{"text": json.dumps(result)}]}}], "modelVersion": version}
+
+
+def pending():
+    return {"status": "review", "score": None, "reason": "画面采样不够",
+            "tags": [], "evidence": []}
 
 
 class TestJudging(unittest.TestCase):
@@ -30,12 +41,12 @@ class TestJudging(unittest.TestCase):
         class Judge:
             def score(self, case, video, media, dimensions):
                 self.dimensions = dimensions
-                return scores(dimensions), "fixture"
+                return scores(dimensions), "fixture", None
 
         judge = Judge()
         for focus, expected in (("motion", "not_applicable"), ("av_sync", "scored")):
             with self.subTest(focus=focus):
-                result, _ = score_clip(
+                result, _, _ = score_clip(
                     judge, {"focus": focus}, Path("fake.mp4"), {"duration_s": 1, "has_audio": False}
                 )
                 self.assertNotIn("av_sync", judge.dimensions)
@@ -44,19 +55,50 @@ class TestJudging(unittest.TestCase):
                     self.assertEqual(result["av_sync"]["tags"], ["missing_audio"])
 
     def test_invalid_provider_output_is_retried(self):
-        import json
-
-        valid = {"candidates": [{"finishReason": "STOP", "content": {
-            "parts": [{"text": json.dumps(scores(["motion"]))}]}}], "modelVersion": "fixture-1"}
+        valid = response(scores(["motion"]))
         judge = GeminiJudge("gemini-fixture", "fixture-key")
         with patch.object(Path, "read_bytes", return_value=b"mock video"), \
                 patch.object(judge, "_request", side_effect=[{}, valid]) as request:
-            result, version = judge.score(
+            result, version, audit = judge.score(
                 {"focus": "motion", "prompt": "汽车移动", "check": "观察方向和速度"},
                 Path("fake.mp4"), {"duration_s": 1}, ["motion"],
             )
         self.assertEqual(result, scores(["motion"]))
         self.assertEqual(version, "fixture-1")
+        self.assertIsNone(audit)
         self.assertEqual(request.call_count, 2)
         media = request.call_args.args[0]["contents"][0]["parts"][0]
         self.assertEqual(media["videoMetadata"]["fps"], 4)
+
+    def test_recheck_sends_only_unresolved_temporal_dimensions(self):
+        first = {"identity": scores(["identity"])["identity"], "motion": pending(),
+                 "aesthetics": pending()}
+        judge = GeminiJudge("gemini-fixture", "fixture-key")
+        with patch.object(Path, "read_bytes", return_value=b"mock video"), \
+                patch.object(judge, "_request",
+                             side_effect=[response(first), response(scores(["motion"]))]) as request:
+            result, version, audit = judge.score(
+                {"focus": "motion", "prompt": "汽车移动", "check": "观察轨迹"},
+                Path("fake.mp4"), {"duration_s": 1}, list(first),
+            )
+        self.assertEqual(audit, {"dimensions": ["motion"], "fps": 8, "resolved": ["motion"]})
+        self.assertEqual(result["motion"]["score"], 5)
+        self.assertEqual(result["aesthetics"], pending())
+        second_pass = request.call_args.args[0]
+        self.assertEqual(second_pass["generationConfig"]["responseJsonSchema"]["required"], ["motion"])
+        self.assertEqual(second_pass["contents"][0]["parts"][0]["videoMetadata"]["fps"], 8)
+
+    def test_recheck_different_model_keeps_first_result(self):
+        judge = GeminiJudge("gemini-fixture", "fixture-key")
+        initial = {"motion": pending()}
+        with patch.object(Path, "read_bytes", return_value=b"mock video"), \
+                patch.object(judge, "_request", side_effect=[
+                    response(initial), response(scores(["motion"]), version="fixture-2")
+                ]):
+            result, version, audit = judge.score(
+                {"focus": "motion", "prompt": "汽车移动", "check": "观察轨迹"},
+                Path("fake.mp4"), {"duration_s": 1}, ["motion"],
+            )
+        self.assertEqual(result, initial)
+        self.assertEqual(version, "fixture-1")
+        self.assertIn("模型版本", audit["error"])
