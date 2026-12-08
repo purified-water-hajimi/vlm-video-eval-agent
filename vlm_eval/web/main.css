@@ -43,3 +43,8 @@ dialog{width:min(560px,calc(100% - 24px));max-height:calc(100vh - 24px);padding:
 .split-actions{display:grid;grid-template-columns:1fr 1fr;gap:9px}
 .history-empty{display:block;padding:8px;color:#aaa;font-size:12px}
 #model-button-text{max-width:180px;overflow:hidden;text-overflow:ellipsis}
+.comparison{white-space:normal;font:inherit;padding:0 0 16px}
+.comparison-summary{display:flex;align-items:baseline;gap:12px;background:#171717;color:#fff;padding:14px 18px}
+.comparison-summary strong{font:650 33px var(--mono);letter-spacing:-.075em}
+.comparison p,.comparison h2{padding:14px 17px}.comparison p{color:var(--muted);line-height:1.6}
+.comparison ul{margin:0 16px 5px;padding-left:22px;line-height:1.7}

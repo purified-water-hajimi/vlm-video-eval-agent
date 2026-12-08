@@ -430,13 +430,54 @@ $("download-report").addEventListener("click", async () => {
   try { download("badcases.md", await api("/api/runs/" + state.runId + "/report"), "text/markdown"); }
   catch (error) { notice(error.message); }
 });
+
+function renderComparison(data) {
+  const article = el("article", null, "comparison");
+  const summary = el("div", null, "comparison-summary");
+  summary.append(el("strong", String(data.count).padStart(2, "0")), el("span", "项分数回归"));
+  article.append(summary);
+  let table;
+  let list;
+  const text = (line) => line.replace(/&(?:amp|lt|gt|quot|#124|#x27);/g, (entity) =>
+    ({ "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#124;": "|", "&#x27;": "'" })[entity]);
+  for (const line of data.report.split("\n")) {
+    if (!line || line.startsWith("# ")) continue;
+    if (line.startsWith("| ")) {
+      if (/^\|[\s|:\-]+$/.test(line)) continue;
+      const head = !table;
+      if (head) {
+        table = el("table");
+        const scroll = el("div", null, "table-scroll");
+        scroll.append(table);
+        article.append(scroll);
+      }
+      const row = el("tr");
+      row.append(...line.split("|").slice(1, -1).map((cell) => el(head ? "th" : "td", text(cell.trim()))));
+      table.append(row);
+    } else if (line.startsWith("## ")) {
+      table = null;
+      list = null;
+      article.append(el("h2", text(line.slice(3))));
+    } else if (line.startsWith("- ")) {
+      if (!list) { list = el("ul"); article.append(list); }
+      list.append(el("li", text(line.slice(2))));
+    } else {
+      article.append(el("p", text(line)));
+    }
+  }
+  return article;
+}
+
 $("compare-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const names = new URLSearchParams({ baseline: $("baseline").value, candidate: $("candidate").value });
+  $("download-comparison").hidden = true;
   $("comparison").replaceChildren(el("p", "正在比较…", "empty"));
   try {
     const data = await api("/api/compare?" + names);
-    $("comparison").replaceChildren(el("div", data.report, "comparison"));
+    $("comparison").replaceChildren(renderComparison(data));
+    $("download-comparison").hidden = false;
+    $("download-comparison").onclick = () => download("regression.md", data.report, "text/markdown");
   } catch (error) { $("comparison").replaceChildren(el("p", error.message, "notice")); }
 });
 
