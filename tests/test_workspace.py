@@ -8,6 +8,7 @@ import time
 import unittest
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
@@ -130,6 +131,70 @@ class ProviderTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
 class WorkspaceTests(unittest.TestCase):
+    def test_generated_mp4_survives_failed_vision_verification(self):
+        submit = "/api/v1/services/aigc/video-generation/video-synthesis"
+        poll = "/api/v1/tasks/wan-test-task"
+        clip = "https://dashscope-result-bj.oss-accelerate.aliyuncs.com/clip.mp4?Expires=1000"
+        requests = []
+
+        def open_wan(request, timeout):
+            requests.append(request)
+            if request == clip:
+                return BytesIO(fixture.read_bytes())
+            if request.full_url.endswith(submit):
+                output = {"task_id": "wan-test-task", "task_status": "PENDING"}
+            elif request.full_url.endswith(poll):
+                output = {"task_status": "SUCCEEDED", "video_url": clip}
+            else:
+                self.fail(f"Unexpected video request {request.full_url}")
+            return BytesIO(json.dumps({"output": output}).encode())
+
+        with TemporaryDirectory(prefix="vlm-generation-test-") as folder:
+            fixture = Path(folder) / "fixture.mp4"
+            render(fixture, [0.75, 1.75, 2.75], 0.0)
+            storage = Path(folder) / "runs"
+            with WorkspaceServer(0, Workspace(storage, evaluate)) as workspace, \
+                    patch("vlm_eval.video_generation.build_opener") as opener, \
+                    patch("vlm_eval.video_generation.POLL_INTERVAL", 0), \
+                    patch("vlm_eval.gui.verify_vision", side_effect=ValueError("视图验证失败")):
+                opener.return_value.open.side_effect = open_wan
+                worker = threading.Thread(target=workspace.serve_forever, daemon=True)
+                worker.start()
+                self.addCleanup(worker.join, 2)
+                try:
+                    root = f"http://{workspace.host}"
+                    ident = call(root + "/api/generate-videos", {"source": "wan", "cases": [CASE],
+                                 "category": "cartoon", "auto_score": True,
+                                 "model": {"provider": "chat-frames", "model": MODEL,
+                                           "base_url": "http://127.0.0.1:1/v1"},
+                                 "video_settings": {"api_key": "fixture-wan-key"}}, "POST")["id"]
+                    result = None
+                    for _ in range(100):
+                        try:
+                            result = call(root + f"/api/runs/{ident}")
+                        except HTTPError as error:
+                            with error:
+                                self.assertEqual(error.code, 404)
+                        if result and result.get("evaluation_error"):
+                            break
+                        time.sleep(.05)
+                    self.assertEqual(result["evaluation_error"], "视图验证失败")
+                    self.assertEqual(result["rows"][0]["status"], "ready")
+                    self.assertEqual(result["rows"][0]["case"]["category"], "cartoon")
+                    self.assertFalse(result["evaluated"])
+                    status, data = call(root + f"/api/runs/{ident}/video/{CASE['case_id']}")
+                    self.assertEqual((status, data), (200, fixture.read_bytes()))
+                    _, report = call(root + f"/api/runs/{ident}/report")
+                    self.assertIn("已生成视频、待评分", report.decode())
+                    self.assertEqual(json.loads(requests[0].data)["input"]["prompt"], CASE["prompt"])
+                    self.assertEqual(requests[0].get_header("X-dashscope-async"), "enable")
+                    self.assertEqual(requests[1].get_header("Authorization"), "Bearer fixture-wan-key")
+                    self.assertEqual(requests[2], clip)
+                    self.assertEqual(len(requests), 3)
+                    self.assertNotIn("fixture-wan-key", json.dumps(result))
+                finally:
+                    workspace.shutdown()
+
     def test_detect_generate_score_and_report(self):
         with TemporaryDirectory(prefix="vlm-workspace-test-") as folder:
             fixture = Path(folder) / "fixture.mp4"

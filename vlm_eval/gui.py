@@ -8,16 +8,19 @@ import uuid
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 
-from .benchmark import CASE, VERSIONS
-from .cases import CATEGORIES, RUBRIC, generate_cases, validate_cases, validate_category, write_json
+from .benchmark import CASE, VERSIONS, MeasuredJudge
+from .cases import (CATEGORIES, CHECKLIST_VERSION, RUBRIC, RUBRIC_VERSION, generate_cases,
+                    validate_cases, validate_category, write_json)
 from .connections import Connections
 from .demo import run_demo
-from .judge import MAX_CLIP_BYTES
+from .judge import JUDGE_VERSION, MAX_CLIP_BYTES
 from .machine_models import scan_machine
 from .providers import discover_models, generate_model_cases, list_endpoint_models, make_judge, verify_vision
 from .reports import compare, load_run, summarize
+from .video_generation import WAN_MODEL, WanVideoGenerator, render_local
 
 WEB = Path(__file__).with_name("web")
 ASSETS = {"/": ("index.html", "text/html"), "/main.css": ("main.css", "text/css"),
@@ -52,7 +55,7 @@ class Workspace:
             return self.root / "challenge-cartoon" / (ident.removeprefix("challenge-") + ".json")
         return self.root / ident / "result.json"
 
-    def prepare(self, cases, generator, category=None):
+    def create_run(self, cases, generator, category):
         cases = validate_cases(cases)
         if category is not None:
             category = validate_category(category)
@@ -65,8 +68,12 @@ class Workspace:
         folder = self.root / ident
         (folder / "videos").mkdir(parents=True)
         write_json(folder / "cases.json", cases)
+        return ident, cases, generator.strip()
+
+    def prepare(self, cases, generator, category=None):
+        ident, cases, generator = self.create_run(cases, generator, category)
         with self.lock:
-            self.staged[ident] = (cases, generator.strip())
+            self.staged[ident] = (cases, generator)
         return ident
 
     def start(self, ident, judge):
@@ -90,6 +97,83 @@ class Workspace:
             return ident
 
         self.spawn(ident, generator, run, len(cases))
+
+    def generate_videos(self, data):
+        source = data.get("source")
+        auto_score = data.get("auto_score") is True
+        if source == "local":
+            cases, category = [CASE], "cartoon"
+            generator = "本地渲染 · 月球邮局"
+            judge = MeasuredJudge() if auto_score else None
+            wan = None
+        elif source == "wan":
+            cases, category = data["cases"], data.get("category")
+            wan = WanVideoGenerator(data["video_settings"])
+            generator = f"{WAN_MODEL} · 720p · {wan.duration}s"
+            judge = judge_from(data["model"], self.connections) if auto_score else None
+        else:
+            raise ValueError("请选择有效的视频来源")
+
+        ident, cases, generator = self.create_run(cases, generator, category)
+        result_path = self.result_path(ident)
+        folder = result_path.parent
+        videos = folder / "videos"
+
+        def publish(result):
+            with TemporaryDirectory(prefix=".result-", dir=folder) as scratch:
+                draft = Path(scratch) / "result.json"
+                write_json(draft, result)
+                draft.replace(result_path)
+
+        def progress(done, total, phase):
+            with self.lock:
+                self.active[ident].update(done=done, total=total, phase=phase)
+
+        def run():
+            rows = []
+            version = CHECKLIST_VERSION if any(case.get("criteria") for case in cases) else RUBRIC_VERSION
+            result = {"format_version": 1, "rubric_version": version, "judge_version": JUDGE_VERSION,
+                      "generator": generator, "judge": "未评分", "generation_source": source,
+                      "evaluated": False, "rows": rows}
+            for index, case in enumerate(cases):
+                path = videos / f"{case['case_id']}.mp4"
+                row = {"case": case, "video": str(path), "status": "ready"}
+                progress(index, len(cases), "生成 MP4 · " + case["case_id"])
+
+                def submitted(task_id):
+                    row["generation_task_id"] = task_id
+                    write_json(folder / f"{case['case_id']}.task.json", {"task_id": task_id})
+
+                try:
+                    row["media"] = (wan.generate(case["prompt"], path, submitted) if wan else render_local(path))
+                    row["video_ready"] = True
+                except (ValueError, OSError) as exc:
+                    row.update(status="error", error=str(exc))
+                rows.append(row)
+
+            publish(result)
+            ready = [row["case"] for row in rows if row.get("video_ready")]
+            if judge is None or not ready:
+                return ident
+
+            progress(0, len(ready), "评测 MP4")
+            try:
+                if wan:
+                    verify_vision(judge)
+                graded = self.evaluate(ready, videos, judge, generator,
+                                       lambda done, total: progress(done, total, "评测 MP4"))
+            except (OSError, ValueError) as exc:
+                result["evaluation_error"] = str(exc)
+                publish(result)
+                return ident
+            ratings = {row["case"]["case_id"]: row for row in graded["rows"]}
+            graded.update(rubric_version=version, generation_source=source, evaluated=True,
+                          rows=[{**row, **ratings.get(row["case"]["case_id"], {})} for row in rows])
+            publish(graded)
+            return ident
+
+        self.spawn(ident, generator, run, len(cases))
+        return ident
 
     def demo(self):
         if self.result_path("demo-candidate").is_file():
@@ -143,6 +227,7 @@ class Workspace:
                 continue
             history.append({"id": ident, "label": result["generator"], "judge": result["judge"],
                             "count": len(result["rows"]), "provider": result.get("provider", "offline"),
+                            "evaluated": result.get("evaluated", True),
                             "categories": sorted({r["case"].get("category", "general")
                                                   for r in result["rows"]})})
         with self.lock:
@@ -312,6 +397,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"model": actual})
         if path == "/api/prepare":
             return self.send_json({"id": space.prepare(data["cases"], data["generator"], data.get("category"))})
+        if path == "/api/generate-videos":
+            return self.send_json({"id": space.generate_videos(data)}, 202)
         if path == "/api/start":
             ident = data["id"]
             if not isinstance(ident, str) or not re.fullmatch("[a-f0-9]{32}", ident):

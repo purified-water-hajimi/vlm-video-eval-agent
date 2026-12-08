@@ -113,10 +113,17 @@ def summarize(run, threshold):
     lines += [f"- {cell(case_id)} · {title} · {cell(reason)}" for case_id, title, reason in review]
     lines += ["", f"## 处理失败（{len(errors)}）", ""]
     lines += [f"- {cell(case_id)} · {cell(error)}" for case_id, error in errors]
+    if waiting := [row["case"]["case_id"] for row in rows if row["status"] == "ready"]:
+        lines += ["", f"## 已生成视频、待评分（{len(waiting)}）", ""]
+        if run.get("evaluation_error"):
+            lines.append(f"评分未启动 · {cell(run['evaluation_error'])}")
+        lines += [f"- {cell(case_id)}.mp4" for case_id in waiting]
     return lines
 
 
 def compare(baseline, candidate, min_drop):
+    if not all(run.get("evaluated", True) for run in (baseline, candidate)):
+        raise ValueError("请比较已经完成评分的记录")
     for key in ("rubric_version", "judge_version", "judge", "recheck", "provider", "backend",
                 "audio_supported"):
         if baseline.get(key) != candidate.get(key):
