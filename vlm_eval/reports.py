@@ -1,0 +1,135 @@
+"""Badcase grouping and paired regression across evaluation runs."""
+
+import html
+import json
+from collections import defaultdict
+from statistics import mean
+
+from .cases import RUBRIC
+
+
+def load_run(path):
+    run = json.loads(path.read_text(encoding="utf-8-sig"))
+    if not isinstance(run, dict) or run.get("format_version") != 1:
+        raise ValueError(f"不支持的评测结果：{path.name}")
+    if not isinstance(run.get("rows"), list):
+        raise ValueError("评测结果缺少 rows 数组")
+    keys = set()
+    for row in run["rows"]:
+        case_id = row["case"]["case_id"]
+        if case_id in keys:
+            raise ValueError(f"评测结果包含重复用例：{case_id}")
+        keys.add(case_id)
+    return run
+
+
+def cell(value):
+    return html.escape(str(value)).replace("|", "&#124;").replace("\n", " ").replace("\r", " ")
+
+
+def write_report(path, lines):
+    with path.open("x", encoding="utf-8", newline="\n") as handle:
+        handle.write("\n".join(lines) + "\n")
+
+
+def summarize(run, threshold):
+    rows = run["rows"]
+    lines = [
+        "# 视频评测报告", "",
+        f"生成器版本：{cell(run['generator'])}　裁判：{cell(run['judge'])}　"
+        f"用例：{len(rows)}　评分规则版本：{cell(run['rubric_version'])}", "",
+        "| 维度 | 已评分 | 待复审 | 不适用 | 均分 |",
+        "| --- | ---: | ---: | ---: | ---: |",
+    ]
+    groups = defaultdict(list)
+    review = []
+    errors = []
+    for dimension, (title, _, _) in RUBRIC.items():
+        items = [(row["case"]["case_id"], row["scores"][dimension])
+                 for row in rows if row["status"] == "ok"]
+        values = [item["score"] for _, item in items if item["status"] == "scored"]
+        for case_id, item in items:
+            if item["status"] == "review":
+                review.append((case_id, title, item["reason"]))
+            if item["status"] == "scored" and item["score"] <= threshold:
+                for tag in item["tags"] or ["unclassified"]:
+                    groups[dimension, tag].append((case_id, item))
+        score = f"{mean(values):.2f}" if values else "—"
+        lines.append(
+            f"| {title} | {len(values)} | {sum(i['status'] == 'review' for _, i in items)} | "
+            f"{sum(i['status'] == 'not_applicable' for _, i in items)} | {score} |"
+        )
+    for row in rows:
+        if row["status"] == "error":
+            errors.append((row["case"]["case_id"], row["error"]))
+
+    lines += ["", f"## Badcase 分组（≤ {threshold} 分）", "",
+              f"{len({case_id for entries in groups.values() for case_id, _ in entries})} 个用例，"
+              f"{len(groups)} 个缺陷组。按维度和标签分组，同一用例可以进入多个组。"]
+    for (dimension, tag), entries in sorted(groups.items(), key=lambda x: (-len(x[1]), x[0])):
+        lines += ["", f"### {RUBRIC[dimension][0]} / {cell(tag)}（{len(entries)}）", ""]
+        for case_id, item in sorted(entries, key=lambda x: (x[1]["score"], x[0])):
+            evidence = "；".join(
+                f"{e['start_s']:.2f}–{e['end_s']:.2f}s {cell(e['observation'])}"
+                for e in item["evidence"]
+            )
+            lines.append(f"- {cell(case_id)} · {item['score']}/5 · {cell(item['reason'])} · {evidence}")
+    lines += ["", f"## 待复审（{len(review)}）", ""]
+    lines += [f"- {cell(case_id)} · {title} · {cell(reason)}" for case_id, title, reason in review]
+    lines += ["", f"## 处理失败（{len(errors)}）", ""]
+    lines += [f"- {cell(case_id)} · {cell(error)}" for case_id, error in errors]
+    return lines
+
+
+def compare(baseline, candidate, min_drop):
+    for key in ("rubric_version", "judge_version", "judge"):
+        if baseline[key] != candidate[key]:
+            raise ValueError(f"两次评测的 {key} 不同，无法直接比较")
+    before = {r["case"]["case_id"]: r for r in baseline["rows"]}
+    after = {r["case"]["case_id"]: r for r in candidate["rows"]}
+    differences = defaultdict(list)
+    drops = []
+    skipped = []
+    coverage = []
+    for case_id in sorted(before.keys() | after.keys()):
+        old, new = before.get(case_id), after.get(case_id)
+        if not old or not new:
+            skipped.append((case_id, "其中一个版本缺少用例"))
+            continue
+        if old["case"] != new["case"]:
+            skipped.append((case_id, "用例判据或提示词已变化"))
+            continue
+        if old["status"] != "ok" or new["status"] != "ok":
+            skipped.append((case_id, "至少一版评测失败"))
+            continue
+        if old["actual_model"] != new["actual_model"]:
+            skipped.append((case_id, "实际裁判模型版本不同"))
+            continue
+        for key, (title, _, _) in RUBRIC.items():
+            b, c = old["scores"][key], new["scores"][key]
+            if b["status"] != c["status"]:
+                coverage.append((case_id, title, b["status"], c["status"]))
+            if b["score"] is None or c["score"] is None:
+                continue
+            delta = c["score"] - b["score"]
+            differences[key].append(delta)
+            if delta <= -min_drop:
+                drops.append((delta, case_id, title, b["score"], c["score"], c["reason"]))
+
+    lines = ["# 版本回归报告", "",
+             f"基线：{cell(baseline['generator'])} → 候选：{cell(candidate['generator'])}。"
+             f"仅对同一用例、同一实际裁判版本的有效分数配对。下降至少 {min_drop} 分计为回归。", "",
+             "| 维度 | 有效配对 | 候选减基线均值 |", "| --- | ---: | ---: |"]
+    for key, (title, _, _) in RUBRIC.items():
+        values = differences.get(key, [])
+        score = f"{mean(values):+.2f}" if values else "—"
+        lines.append(f"| {title} | {len(values)} | {score} |")
+    lines += ["", f"## 回归项（{len(drops)}）", ""]
+    for _, case_id, title, old, new, reason in sorted(drops):
+        lines.append(f"- {cell(case_id)} · {title} · {old} → {new} · {cell(reason)}")
+    lines += ["", f"## 评分覆盖变化（{len(coverage)}）", ""]
+    for case_id, title, old, new in coverage:
+        lines.append(f"- {cell(case_id)} · {title} · {old} → {new}")
+    lines += ["", f"## 未配对用例（{len(skipped)}）", ""]
+    lines += [f"- {cell(case_id)} · {reason}" for case_id, reason in skipped]
+    return lines, len(drops)

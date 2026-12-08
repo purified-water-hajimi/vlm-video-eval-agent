@@ -5,8 +5,10 @@ import hashlib
 import os
 from pathlib import Path
 
+from .calibration import calibrate, export_labels, load_labels
 from .cases import RUBRIC_VERSION, load_cases, write_json
 from .judge import JUDGE_VERSION, GeminiJudge, JudgeError, probe, score_clip
+from .reports import compare, load_run, summarize, write_report
 
 
 def evaluate(cases, videos, judge, generator):
@@ -41,6 +43,31 @@ def run_live(args):
     return 2 if failed else 0
 
 
+def report_run(args):
+    write_report(args.output, summarize(load_run(args.run), args.threshold))
+    print(f"评测报告 → {args.output}")
+    return 0
+
+
+def compare_runs(args):
+    lines, drops = compare(load_run(args.baseline), load_run(args.candidate), args.min_drop)
+    write_report(args.output, lines)
+    print(f"{drops} 个回归项 → {args.output}")
+    return 3 if drops and args.fail_on_regression else 0
+
+
+def create_label_template(args):
+    export_labels(load_run(args.run), args.output)
+    print(f"人评模板 → {args.output}")
+    return 0
+
+
+def calibrate_run(args):
+    write_json(args.output, calibrate(load_run(args.run), load_labels(args.labels)))
+    print(f"人评校准结果 → {args.output}")
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -51,10 +78,35 @@ def main():
     live.add_argument("--model", required=True)
     live.add_argument("--generator", required=True, help="被评测的视频生成器或版本标签")
     live.set_defaults(handler=run_live)
+
+    report = commands.add_parser("report", help="按维度和标签汇总 badcase")
+    report.add_argument("run", type=Path)
+    report.add_argument("output", type=Path)
+    report.add_argument("--threshold", type=int, choices=range(1, 6), default=2)
+    report.set_defaults(handler=report_run)
+
+    regression = commands.add_parser("compare", help="配对比较基线与候选两次评测")
+    regression.add_argument("baseline", type=Path)
+    regression.add_argument("candidate", type=Path)
+    regression.add_argument("output", type=Path)
+    regression.add_argument("--min-drop", type=int, choices=range(1, 5), default=1)
+    regression.add_argument("--fail-on-regression", action="store_true")
+    regression.set_defaults(handler=compare_runs)
+
+    labels = commands.add_parser("export-labels", help="导出不含裁判分数的人评模板")
+    labels.add_argument("run", type=Path)
+    labels.add_argument("output", type=Path)
+    labels.set_defaults(handler=create_label_template)
+
+    calibration = commands.add_parser("calibrate", help="拟合维度偏差并报告留出集对齐情况")
+    calibration.add_argument("run", type=Path)
+    calibration.add_argument("labels", type=Path)
+    calibration.add_argument("output", type=Path)
+    calibration.set_defaults(handler=calibrate_run)
     args = parser.parse_args()
     try:
         return args.handler(args)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.exit(2, f"{exc}\n")
 
 
