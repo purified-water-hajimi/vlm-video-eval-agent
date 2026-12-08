@@ -9,6 +9,7 @@ const profiles = {
   "chat-frames": ["https://api.openai.com/v1", "发送带时间戳的截图。音画同步项保留待复审。"],
   "chat-video": ["https://dashscope.aliyuncs.com/compatible-mode/v1", "接口须支持 video_url 和 Base64 视频。"],
   gemini: ["https://generativelanguage.googleapis.com/v1beta", "发送原生视频，由支持音画输入的 Gemini 裁判。"],
+  "codex-cli": ["", "复用本机 Codex 登录。评测时向 Codex 发送带时间戳的截图，音画同步留待复审。"],
 };
 
 function el(tag, text, className) {
@@ -254,7 +255,12 @@ function showBadcases() {
 
 function modelHint() {
   const mode = $("provider").value;
+  const codex = mode === "codex-cli";
   $("base-url").placeholder = profiles[mode][0];
+  $("base-field").hidden = codex;
+  $("key-field").hidden = codex;
+  $("remember-option").hidden = codex || !state.canRemember;
+  $("endpoint-models").textContent = codex ? "获取 Codex 账户模型" : "获取此端点的模型";
   $("model-hint").textContent = profiles[mode][1];
   $("audio-option").hidden = mode !== "chat-video";
   $("model-feedback").hidden = true;
@@ -277,7 +283,8 @@ function setConnections(data) {
   $("connection-select").replaceChildren(new Option(
     state.connections.length ? "新建 API 连接" : "暂无已保存连接", ""
   ), ...state.connections.map((profile) => (
-    new Option(profile.model + " · " + new URL(profile.base_url).host, profile.id)
+    new Option(profile.model + " · " + (profile.base_url ? new URL(profile.base_url).host : "Codex CLI"),
+               profile.id)
   )));
   $("connection-select").value = active?.id || "";
 }
@@ -308,10 +315,10 @@ function fillProfile(profile) {
 
 async function discover() {
   $("rescan").disabled = true;
-  $("discover-results").textContent = "正在检测 Ollama、LM Studio 和本机兼容服务…";
+  $("discover-results").textContent = "正在检查模型服务、已登录的 Codex CLI 和下载目录…";
   try {
-    const servers = await api("/api/discover");
-    const buttons = servers.flatMap((server) => server.models.map((model) => {
+    const { services, codex, downloaded } = await api("/api/machine-models");
+    const apiButtons = services.flatMap((server) => server.models.map((model) => {
       const button = el("button", server.label + " · " + model, "detected");
       button.type = "button";
       button.addEventListener("click", () => {
@@ -323,9 +330,34 @@ async function discover() {
       });
       return button;
     }));
-    $("local-summary").textContent = "本机服务扫描 · " + buttons.length + " 个模型";
-    $("discover-results").replaceChildren(...(buttons.length ? buttons :
-      [el("p", "默认本机端口没有返回模型。云端 API 或自定义端口请用下方的端点查询。")]));
+    const codexButtons = codex.models.map((model) => {
+      const button = el("button", model.name + (model.default ? " · 账户默认" : ""), "detected");
+      button.type = "button";
+      button.addEventListener("click", () => {
+        fillProfile(null);
+        $("provider").value = "codex-cli";
+        $("model-id").value = model.id;
+        modelHint();
+        $("save-model").focus();
+      });
+      return button;
+    });
+    const catalogMessages = {
+      missing: "未找到 Codex CLI。",
+      signed_out: "已找到 Codex CLI，当前没有可用登录。",
+      unavailable: codex.detail || "Codex 模型目录暂不可用。",
+      ready: "该账户目录暂未列出支持图像输入的模型。",
+    };
+    $("local-summary").textContent = "扫描这台电脑 · " + (apiButtons.length + codexButtons.length) + " 个可选";
+    $("discover-results").replaceChildren(
+      el("h3", "Codex CLI · 使用现有登录", "inventory-label"),
+      ...(codexButtons.length ? codexButtons : [el("p", catalogMessages[codex.status])]),
+      el("h3", "运行中的模型服务", "inventory-label"),
+      ...(apiButtons.length ? apiButtons : [el("p", "默认本机端口没有返回模型。")]),
+      el("h3", "已下载的模型", "inventory-label"),
+      ...(downloaded.length ? downloaded.map((item) => el("span", item.runtime + " · " + item.name,
+        "downloaded-model")) : [el("p", "常用下载目录未发现 Ollama 或 LM Studio 模型。")]),
+    );
   } catch (error) {
     $("discover-results").textContent = error.message;
   } finally {
@@ -337,6 +369,7 @@ function openModel(continueRun = false) {
   state.returnToRun = continueRun;
   if (!$("model-dialog").open) {
     fillProfile(state.connections.find((profile) => profile.id === state.activeConnection));
+    $("local-inventory").open = !state.activeConnection;
     $("model-dialog").showModal();
   }
   discover();

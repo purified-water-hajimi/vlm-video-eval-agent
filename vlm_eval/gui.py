@@ -14,6 +14,7 @@ from .cases import RUBRIC, generate_cases, validate_cases, write_json
 from .connections import Connections
 from .demo import run_demo
 from .judge import MAX_CLIP_BYTES
+from .machine_models import scan_machine
 from .providers import discover_models, generate_model_cases, list_endpoint_models, make_judge, verify_vision
 from .reports import compare, load_run, summarize
 
@@ -222,6 +223,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(space.list())
             if path == "/api/discover":
                 return self.send_json(discover_models())
+            if path == "/api/machine-models":
+                return self.send_json(scan_machine())
             if path == "/api/connections":
                 return self.send_json(space.connections.status())
             if path == "/api/cases":

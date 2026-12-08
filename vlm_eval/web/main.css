@@ -51,3 +51,5 @@ dialog{width:min(560px,calc(100% - 24px));max-height:calc(100vh - 24px);padding:
 .saved-connections{padding:12px;margin-bottom:10px;border:1px solid var(--line);border-radius:5px}.saved-connections select{width:100%}
 #connection-status,.endpoint-note{margin-top:6px}.local-models summary{font-weight:650}
 .local-models #rescan{margin:9px 0}.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.inventory-label{margin:.65em 0 .35em;font-size:12px;color:var(--ink)}
+.downloaded-model{display:block;margin:.35em 0;color:var(--muted);overflow-wrap:anywhere}

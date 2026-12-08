@@ -15,8 +15,10 @@ from urllib.request import Request, build_opener
 from urllib.parse import urlencode, urlsplit
 
 from .cases import validate_cases
+from .codex_runtime import MODEL_ID, codex_catalog, installed_codex, logged_in, run_codex
 from .judge import AdaptiveJudge, GeminiJudge, JudgeError, NoRedirects, criteria, request_json
 
+CODEX_PROVIDER = "codex-cli"
 DEFAULTS = {
     "gemini": "https://generativelanguage.googleapis.com/v1beta",
     "chat-frames": "https://api.openai.com/v1",
@@ -34,6 +36,8 @@ LOCAL_SERVERS = (
 
 
 def normalize_url(value, provider):
+    if provider == CODEX_PROVIDER:
+        return ""
     if provider not in DEFAULTS:
         raise JudgeError("未知 API 协议")
     value = (value or DEFAULTS[provider]).strip().rstrip("/")
@@ -64,12 +68,22 @@ def validate_key(key):
 
 
 def make_judge(provider, model, api_key="", *, base_url="", recheck=True, audio=False):
-    if provider not in DEFAULTS:
+    if provider not in DEFAULTS and provider != CODEX_PROVIDER:
         raise JudgeError("未知 API 协议")
     model = model.strip()
     if not model or len(model) > 200 or any(not c.isprintable() for c in model):
         raise JudgeError("请输入有效的模型 ID")
     url = normalize_url(base_url, provider)
+    if provider == CODEX_PROVIDER:
+        if not MODEL_ID.fullmatch(model):
+            raise JudgeError("Codex CLI 模型 ID 无效")
+        command = installed_codex()
+        if not command or not logged_in(command):
+            raise JudgeError("未找到已登录的 Codex CLI，请重新扫描本机")
+        judge = CodexJudge(model, command, recheck=recheck)
+        judge.provider = provider
+        judge.backend = hashlib.sha256(command.encode("utf-8")).hexdigest()
+        return judge
     api_key = validate_key(api_key)
     if urlsplit(url).hostname not in ("localhost", "127.0.0.1", "::1") and not api_key:
         raise JudgeError("当前云端接口需要 API Key")
@@ -213,6 +227,16 @@ class ChatJudge(AdaptiveJudge):
         return request_json(self.base_url + "/chat/completions", headers, data)
 
 
+class CodexJudge(ChatJudge):
+    def __init__(self, model, command, *, recheck):
+        super().__init__(model, "", "", video=False, audio=False, recheck=recheck)
+        self.command = command
+
+    def _request(self, data):
+        text = run_codex(self.command, self.name, data["messages"][0]["content"])
+        return {"model": self.name, "choices": [{"finish_reason": "stop", "message": {"content": text}}]}
+
+
 def generate_model_cases(judge, topic, count):
     instruction = (
         f"为以下主题写 {count} 条视频生成测试用例，仅输出一个 JSON 数组。"
@@ -261,6 +285,11 @@ def discover_models():
 
 
 def list_endpoint_models(provider, base_url, api_key=""):
+    if provider == CODEX_PROVIDER:
+        result = codex_catalog()
+        if result["status"] != "ready":
+            raise JudgeError(result.get("detail") or "未找到已登录的 Codex CLI，请重新扫描本机")
+        return result["models"]
     base_url = normalize_url(base_url, provider)
     native = provider == "gemini"
     key = validate_key(api_key)

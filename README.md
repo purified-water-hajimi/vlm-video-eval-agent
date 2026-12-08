@@ -38,7 +38,7 @@ VLM 容易依靠静态画面猜测时间顺序。运动与物理判据应引用�
 
 从项目目录运行，默认在 127.0.0.1:8765 打开。首次进入会生成离线样例，可查看分数、点击时间戳定位证据、下载 Markdown 缺陷报告或比较样例版本。
 
-1. **连接模型。** 已保存的连接会出现在模型设置顶部。「本机服务扫描」检测运行中的 Ollama（11434）、LM Studio（1234）和常见的本机兼容服务（8000）。云端、自定义端口和需要认证的接口可填写 Base URL 和 API Key 后点「获取此端点的模型」。端点不提供模型列表时，也可手填模型 ID。
+1. **连接模型。** 「扫描这台电脑」读取已登录 Codex CLI 的账户目录，列出支持图像输入的模型，选中后可直接保存使用。这里也会显示运行中的 Ollama（11434）、LM Studio（1234）和常见本机兼容服务（8000），以及常用下载目录里的模型文件。只有文件时，请先启动对应的模型服务。云端或自定义端口仍可以填写 Base URL，再获取模型列表或手填模型 ID。
 2. **生成用例。** 用内置规则、导入 JSON，或填写主题由所选模型生成 1–12 条用例。下载清单后，使用待测视频生成器生成 MP4，并按 case_id.mp4 命名。
 3. **逐项评分。** 上传要评测的视频。正式评分前，裁判先识别两个合成色块的顺序。连接信息、用例、视频和结果默认写入 runs/workspace。API Key 默认保留到工作台服务退出。在 Windows 勾选「记住 API Key」时，由系统为当前用户加密保存。先前版本仅保存在页面内的连接需要重新保存一次。
 4. **查看缺陷。** 工作台按维度与受控标签聚合 1–2 分样本。一条用例可以进入多个组，报告分别给出用例数和标签命中数。处理失败与待复审单独显示。
@@ -48,9 +48,10 @@ VLM 容易依靠静态画面猜测时间顺序。运动与物理判据应引用�
 | Gemini 视频 | 原始 MP4 | 模型必须支持音视频输入 |
 | OpenAI 兼容抽帧 | 带时间戳的顺序图片 | 有音轨时留待复审 |
 | OpenAI 兼容视频 | Base64 MP4 的 video_url | 模型明确支持音频理解时可启用 |
+| Codex CLI | 复用 CLI 登录，通过 Codex 服务评测带时间戳的截图 | 有音轨时留待复审 |
 
 模型发现只说明本机服务报告了该模型，是否能看图由视觉验证检查。视觉验证只检查基础输入能力，六维质量和音画判断仍需对照实际素材验收。FFprobe 能独立识别要求声音却没有音轨的情况。当前的 badcase 聚合基于受控标签。
-[Ollama 模型列表](https://docs.ollama.com/api/tags) · [LM Studio 兼容模型列表](https://lmstudio.ai/docs/developer/openai-compat/models) · [OpenAI 视觉输入](https://platform.openai.com/docs/guides/images-vision) · [阿里云视频输入](https://www.alibabacloud.com/help/en/model-studio/vision)
+[Codex App Server](https://learn.chatgpt.com/docs/app-server) · [Ollama 模型列表](https://docs.ollama.com/api/tags) · [LM Studio 兼容模型列表](https://lmstudio.ai/docs/developer/openai-compat/models) · [OpenAI 视觉输入](https://platform.openai.com/docs/guides/images-vision) · [阿里云视频输入](https://www.alibabacloud.com/help/en/model-studio/vision)
 
 ## 评测自己的视频
 

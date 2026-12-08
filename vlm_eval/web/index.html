@@ -70,9 +70,9 @@
         <select id="connection-select"><option value="">暂无已保存连接</option></select>
         <p id="connection-status" class="field-note" aria-live="polite"></p>
       </div>
-      <details class="local-models">
-        <summary id="local-summary">本机服务扫描</summary>
-        <button class="outline compact" type="button" id="rescan">扫描本机服务</button>
+      <details class="local-models" id="local-inventory">
+        <summary id="local-summary">扫描这台电脑</summary>
+        <button class="outline compact" type="button" id="rescan">重新扫描</button>
         <div id="discover-results" aria-live="polite">正在扫描…</div>
       </details>
       <form id="model-form" class="stack">
@@ -80,9 +80,10 @@
           <option value="chat-frames">OpenAI 兼容 · 抽帧</option>
           <option value="chat-video">OpenAI 兼容 · 视频</option>
           <option value="gemini">Gemini · 视频</option>
+          <option value="codex-cli">Codex CLI · 使用现有登录</option>
         </select></label>
-        <label>Base URL<input id="base-url" type="url" placeholder="https://api.openai.com/v1"></label>
-        <label>API Key<input id="api-key" type="password" autocomplete="new-password" placeholder="本机服务通常可留空"></label>
+        <label id="base-field">Base URL<input id="base-url" type="url" placeholder="https://api.openai.com/v1"></label>
+        <label id="key-field">API Key<input id="api-key" type="password" autocomplete="new-password" placeholder="本机服务通常可留空"></label>
         <label class="tick" id="remember-option" hidden><input id="remember-key" type="checkbox">在本机用 Windows 加密记住 API Key</label>
         <div><button type="button" class="outline compact" id="endpoint-models">获取此端点的模型</button>
           <p class="field-note endpoint-note" id="catalog-status" role="status"></p></div>

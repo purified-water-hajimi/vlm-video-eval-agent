@@ -1,0 +1,63 @@
+"""Check discovery and CLI handoff without a real model invocation."""
+
+import base64
+import os
+import subprocess
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from vlm_eval.codex_runtime import image_models, run_codex
+from vlm_eval.connections import Connections
+from vlm_eval.machine_models import downloaded_models
+
+
+class MachineModelTests(unittest.TestCase):
+    def test_catalog_filters_text_only_and_hidden_models(self):
+        result = image_models({"data": [
+            {"model": "gpt-image-ready", "inputModalities": ["text", "image"], "isDefault": True},
+            {"id": "a-text-model", "inputModalities": ["text"]},
+            {"id": "hidden", "inputModalities": ["image"], "hidden": True},
+        ]})
+        self.assertEqual(result, [{"id": "gpt-image-ready", "name": "gpt-image-ready", "default": True}])
+
+    def test_downloaded_ollama_and_lm_studio_files_are_visible_without_servers(self):
+        with TemporaryDirectory() as folder, patch.dict(os.environ, {"OLLAMA_MODELS": ""}):
+            home = Path(folder)
+            files = [home / ".ollama/models/manifests/registry.ollama.ai/library/qwen/latest",
+                     home / ".lmstudio/models/publisher/vision/model.gguf",
+                     home / ".lmstudio/models/publisher/vision/mmproj-model.gguf"]
+            for file in files:
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.touch()
+            self.assertEqual(downloaded_models(home), [
+                {"runtime": "LM Studio", "name": "publisher/vision/model.gguf"},
+                {"runtime": "Ollama", "name": "qwen:latest"},
+            ])
+
+    def test_saved_cli_connection_needs_no_url_or_key(self):
+        with TemporaryDirectory() as folder:
+            store = Connections(Path(folder))
+            saved = store.save({"provider": "codex-cli", "model": "gpt-image-ready"})
+            profile = saved["profiles"][0]
+            self.assertFalse(profile["key_required"])
+            self.assertEqual(profile["base_url"], "")
+
+    def test_cli_receives_image_and_prompt_with_restricted_flags(self):
+        raw = b"synthetic fixture"
+
+        def run(args, **kwargs):
+            self.assertIn("--ephemeral", args)
+            self.assertIn("read-only", args)
+            self.assertIn("shell_tool", args)
+            self.assertEqual(args[-2:], ["--", "-"])
+            self.assertEqual(Path(args[args.index("--image") + 1]).read_bytes(), raw)
+            self.assertIn("question".encode(), kwargs["input"])
+            Path(args[args.index("--output-last-message") + 1]).write_text("answer", encoding="utf-8")
+            return subprocess.CompletedProcess(args, 0)
+
+        parts = [{"type": "text", "text": "question"}, {"type": "image_url", "image_url": {
+            "url": "data:image/png;base64," + base64.b64encode(raw).decode("ascii")}}]
+        with patch("vlm_eval.codex_runtime.subprocess.run", side_effect=run):
+            self.assertEqual(run_codex("codex.exe", "gpt-image-ready", parts), "answer")

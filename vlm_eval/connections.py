@@ -12,7 +12,8 @@ from pathlib import Path
 from threading import RLock
 from urllib.parse import urlsplit
 
-from .providers import normalize_url, validate_key
+from .codex_runtime import MODEL_ID
+from .providers import CODEX_PROVIDER, normalize_url, validate_key
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -53,6 +54,8 @@ def connection_fields(data):
         raise ValueError("请输入有效的模型 ID")
     if provider == "gemini" and not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}", model):
         raise ValueError("Gemini 模型 ID 格式无效")
+    if provider == CODEX_PROVIDER and not MODEL_ID.fullmatch(model):
+        raise ValueError("Codex CLI 模型 ID 无效")
     return {"provider": provider, "base_url": url, "model": model,
             "recheck": data.get("recheck", True) is True,
             "audio": provider == "chat-video" and data.get("audio") is True}
@@ -69,6 +72,8 @@ class Connections:
         self.active = initial.get("active", "")
 
     def key_for(self, data):
+        if data.get("provider") == CODEX_PROVIDER:
+            return ""
         entered = validate_key(data.get("api_key", ""))
         if entered:
             return entered
@@ -92,7 +97,9 @@ class Connections:
             for ident, record in self.records.items():
                 public = {key: value for key, value in record.items() if key != "encrypted_key"}
                 has_key = bool(self.session.get(ident) or record.get("encrypted_key"))
-                local = urlsplit(record["base_url"]).hostname in ("127.0.0.1", "::1", "localhost")
+                local = record["provider"] == CODEX_PROVIDER or urlsplit(record["base_url"]).hostname in (
+                    "127.0.0.1", "::1", "localhost",
+                )
                 profiles.append({
                     **public, "id": ident, "remember": bool(record.get("encrypted_key")),
                     "has_key": has_key, "key_required": not local and not has_key,

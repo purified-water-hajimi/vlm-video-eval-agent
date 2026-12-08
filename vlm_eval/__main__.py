@@ -47,6 +47,7 @@ def run_live(args):
         "gemini": ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
         "chat-frames": ["OPENAI_API_KEY"],
         "chat-video": ["DASHSCOPE_API_KEY", "OPENAI_API_KEY"],
+        "codex-cli": [],
     }[args.provider]
     key = next((os.environ[name] for name in env_names if os.environ.get(name)), "")
     judge = make_judge(args.provider, args.model, key, base_url=args.base_url,
@@ -107,7 +108,8 @@ def main():
     live.add_argument("videos", type=Path)
     live.add_argument("output", type=Path)
     live.add_argument("--model", required=True)
-    live.add_argument("--provider", choices=("gemini", "chat-frames", "chat-video"), default="gemini")
+    live.add_argument("--provider", choices=("gemini", "chat-frames", "chat-video", "codex-cli"),
+                      default="gemini")
     live.add_argument("--base-url", default="")
     live.add_argument("--api-key-env", help="读取 API Key 的环境变量名称")
     live.add_argument("--audio", action="store_true", help="兼容视频接口的模型支持音频理解")
