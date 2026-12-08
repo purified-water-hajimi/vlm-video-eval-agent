@@ -37,7 +37,8 @@ def summarize(run, threshold):
     lines = [
         "# 视频评测报告", "",
         f"生成器版本：{cell(run['generator'])}　裁判：{cell(run['judge'])}　"
-        f"用例：{len(rows)}　评分规则版本：{cell(run['rubric_version'])}", "",
+        f"用例：{len(rows)}　评分规则版本：{cell(run['rubric_version'])}　"
+        f"裁判流程版本：{cell(run['judge_version'])}", "",
         "| 维度 | 已评分 | 待复审 | 不适用 | 均分 |",
         "| --- | ---: | ---: | ---: | ---: |",
     ]
@@ -65,7 +66,8 @@ def summarize(run, threshold):
 
     lines += ["", f"## Badcase 分组（≤ {threshold} 分）", "",
               f"{len({case_id for entries in groups.values() for case_id, _ in entries})} 个用例，"
-              f"{len(groups)} 个缺陷组。按维度和标签分组，同一用例可以进入多个组。"]
+              f"{len(groups)} 个缺陷组，{sum(map(len, groups.values()))} 条标签命中。"
+              "同一用例可以进入多个组。"]
     for (dimension, tag), entries in sorted(groups.items(), key=lambda x: (-len(x[1]), x[0])):
         lines += ["", f"### {RUBRIC[dimension][0]} / {cell(tag)}（{len(entries)}）", ""]
         for case_id, item in sorted(entries, key=lambda x: (x[1]["score"], x[0])):
@@ -82,7 +84,8 @@ def summarize(run, threshold):
 
 
 def compare(baseline, candidate, min_drop):
-    for key in ("rubric_version", "judge_version", "judge", "recheck"):
+    for key in ("rubric_version", "judge_version", "judge", "recheck", "provider", "backend",
+                "audio_supported"):
         if baseline.get(key) != candidate.get(key):
             raise ValueError(f"两次评测的 {key} 不同，无法直接比较")
     before = {r["case"]["case_id"]: r for r in baseline["rows"]}

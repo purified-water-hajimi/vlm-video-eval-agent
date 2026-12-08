@@ -61,7 +61,10 @@ def generate_cases():
 
 
 def load_cases(path):
-    cases = json.loads(path.read_text(encoding="utf-8-sig"))
+    return validate_cases(json.loads(path.read_text(encoding="utf-8-sig")))
+
+
+def validate_cases(cases):
     if not isinstance(cases, list) or not cases:
         raise ValueError("用例文件必须包含非空 JSON 数组")
     seen = set()
