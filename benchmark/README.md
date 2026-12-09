@@ -34,6 +34,40 @@ python -m benchmark.report --db benchmark/runs/demo/demo.sqlite3 --output benchm
 
 默认 SQLite 和报告位置分别为 `benchmark/runs/benchmark.sqlite3`、`benchmark/runs/report.md`。报告重复生成时用 `--output` 指向新文件。SQLite 保存 `runs`、`videos`、`scores`、评审和 ELO 数据。视频通过路径和内容哈希登记，移动原件后可用同样参数重新导入。导入前请清除样片中会揭示模型身份的水印、片头或媒体元数据，并确保两边使用同样的处理流程。
 
+### 保留集
+
+从仓库外的未公开 JSON 题集导入视频，题目设 `"public": false`，使用 `--prompts` 指向该 JSON，并给 `--db` 单独的本地路径。用以下命令启动保留集盲评与生成报告。
+
+```powershell
+python -m benchmark.human_eval --db D:/private/eval.sqlite3 --split private --port 8788
+python -m benchmark.report --db D:/private/eval.sqlite3 --split private --output D:/private/report.md
+```
+
+启动前在当前进程环境分别设置 `BENCHMARK_PRIVATE_KEY`（评审登录）与 `BENCHMARK_ADMIN_KEY`（后台、CSV）。公开站和报告默认使用 `public`，即使误用混合 DB 也只查询公开协议。旧版题集哈希覆盖全题库，重新打分会创建按 split 指纹的新协议，旧票继续留在旧协议中。
+
+### 输出裁判判据
+
+从运行配置模板复制一份配置，将 `scoring_model.name` 设为 Gemini 请求模型 ID，`scoring_model.version` 设为返回的 `modelVersion`，将 `scoring_prompt_version` 设为 `benchmark-gemini-checklist-v1`。两条命令应使用同一份题库、视频和配置。
+
+```powershell
+python -m benchmark.judge_export --video clip.mp4 --prompt-id 81 --config local-config.json --response-json gemini-response.json --output judge.json
+python -m benchmark.score --video clip.mp4 --prompt-id 81 --config local-config.json --judge-json judge.json
+```
+
+`--response-json` 重放原始 Gemini 响应。在线调用改传 `--online`，并在本机环境设置 `GEMINI_API_KEY`。提交视频前需允许素材外发。证据不充分时保留 `null`，由人工复审。
+
+### 外部客观指标
+
+`--metrics-json` 接受本地 runner 的摘要，顶层为 `format_version: 1`、`video_sha256` 和 `metrics`。每个指标条目包含 `model`、`version`、权重文件的 `weights_sha256`、可复现的 `sampling` 描述和 `values`。元数据进入评分口径；结果和源视频哈希校验通过以后才会替换对应的像素代理值。
+
+| 键 | runner 负责计算的 `values` |
+| --- | --- |
+| `dino` | `mean_cosine`、`min_cosine` 为首帧与其他帧的表征余弦相似度，范围 −1 到 1 |
+| `raft` | `mean_motion`、`mean_jitter` 为固定时间步长下帧间光流幅值及其变化，按画面对角线归一至 0–1 |
+| `aesthetic` | `mean_score` 为明确标定到 0–1 后的逐帧美学均值 |
+
+本仓库验证三种数据契约和得分转换，推理与权重由本地 runner 提供。日志写入项目根的 `runs/bench.log`，评分结果 JSON 仍从标准输出读取。
+
 ## 用主站结果做真人对齐实验
 
 使用相同用例、评分规则和裁判设置，保存每个生成模型的逐项问答结果。一个模型在同一题上只放一条成片。

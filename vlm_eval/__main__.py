@@ -2,8 +2,12 @@
 
 import argparse
 import hashlib
+import logging
 import os
+import time
 from pathlib import Path
+
+from benchmark.activity import configure_logging
 
 from .calibration import calibrate, export_labels, load_labels
 from .cases import CHECKLIST_VERSION, RUBRIC_VERSION, load_cases, write_json
@@ -12,10 +16,14 @@ from .providers import make_judge, verify_vision
 from .questions import QuestionJudge
 from .reports import compare, load_run, summarize, write_report
 
+LOG = logging.getLogger("video_eval.vlm_eval")
+
 
 def evaluate(cases, videos, judge, generator, progress=None):
     rows = []
     for case in cases:
+        started = time.perf_counter()
+        LOG.info("start video evaluation")
         video = videos / f"{case['case_id']}.mp4"
         row = {"case": case, "video": str(video.resolve())}
         try:
@@ -27,6 +35,9 @@ def evaluate(cases, videos, judge, generator, progress=None):
                 row["recheck"] = recheck
         except (OSError, ValueError) as exc:
             row.update(status="error", error=str(exc))
+            LOG.warning("video evaluation failed elapsed=%.3fs reason=%s", time.perf_counter() - started, exc)
+        else:
+            LOG.info("complete video evaluation elapsed=%.3fs", time.perf_counter() - started)
         rows.append(row)
         if progress:
             progress(len(rows), len(cases))
@@ -186,10 +197,16 @@ def main():
 
     add_cli(commands)
     args = parser.parse_args()
+    configure_logging()
+    started = time.perf_counter()
+    LOG.info("start command=%s", args.handler.__name__)
     try:
-        return args.handler(args)
+        result = args.handler(args)
     except (OSError, ValueError, KeyError, TypeError) as exc:
+        LOG.error("command failed elapsed=%.3fs reason=%s", time.perf_counter() - started, exc)
         parser.exit(2, f"{exc}\n")
+    LOG.info("complete command=%s elapsed=%.3fs", args.handler.__name__, time.perf_counter() - started)
+    return result
 
 
 if __name__ == "__main__":

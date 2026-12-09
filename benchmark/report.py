@@ -2,23 +2,28 @@
 
 import argparse
 import json
+import logging
 import sqlite3
+import time
 from collections import Counter, defaultdict
 from pathlib import Path
 from statistics import correlation, fmean
 
-from .common import DEFAULT_DB, DIMENSIONS, REVIEW_DIMENSIONS, ROOT, database, dump
+from .activity import configure_logging
+from .common import DEFAULT_DB, DIMENSIONS, REVIEW_DIMENSIONS, ROOT, RUN_SPLIT, SPLITS, dump, read_database
 
 LABELS = {"overall": "整体", **REVIEW_DIMENSIONS}
+LOG = logging.getLogger("video_eval.benchmark.report")
 
 
-def review_rows(db):
-    return db.execute("""SELECT h.id, h.session_id, s.reviewer, a.mode, a.protocol, a.dimension,
-        v.prompt_id, a.video_a, a.video_b, ra.model AS model_a, rb.model AS model_b,
+def review_rows(db, split=None):
+    return db.execute(f"""SELECT h.id, h.session_id, s.reviewer, a.mode, a.protocol, a.dimension,
+        v.prompt_id, a.video_a, a.video_b, r.model AS model_a, rb.model AS model_b,
         h.outcome,h.score,h.comment,h.elapsed_seconds,h.submitted
         FROM reviews h JOIN assignments a ON a.id=h.assignment_id JOIN sessions s ON s.id=h.session_id
-        JOIN videos v ON v.id=a.video_a JOIN runs ra ON ra.id=v.run_id
-        LEFT JOIN videos other ON other.id=a.video_b LEFT JOIN runs rb ON rb.id=other.run_id ORDER BY h.id""")
+        JOIN videos v ON v.id=a.video_a JOIN runs r ON r.id=v.run_id
+        LEFT JOIN videos other ON other.id=a.video_b LEFT JOIN runs rb ON rb.id=other.run_id
+        WHERE (? IS NULL OR {RUN_SPLIT}=?) ORDER BY h.id""", (split, split))
 
 
 def ranks(values):
@@ -60,15 +65,17 @@ def costs(videos):
                   "recorded": len(known), "videos": len(videos)} for key, values in fields.items()}
 
 
-def report_data(db):
+def report_data(db, split=None):
     groups = {}
     videos = {}
     runs = defaultdict(list)
-    for video in db.execute("SELECT v.*, r.model, r.protocol FROM videos v JOIN runs r ON r.id=v.run_id"):
+    for video in db.execute(f"""SELECT v.*, r.model, r.protocol FROM videos v JOIN runs r ON r.id=v.run_id
+        WHERE (? IS NULL OR {RUN_SPLIT}=?)""", (split, split)):
         videos[video["id"]] = video
         runs[video["run_id"]].append(video)
     settings = {}
-    for run in db.execute("SELECT * FROM runs ORDER BY protocol, model"):
+    for run in db.execute(f"SELECT * FROM runs r WHERE (? IS NULL OR {RUN_SPLIT}=?) ORDER BY protocol, model",
+                          (split, split)):
         protocol = run["protocol"]
         config = json.loads(run["config"])
         settings[protocol] = dict(flatten(config))
@@ -80,7 +87,7 @@ def report_data(db):
                                 "prompts": sorted({v["prompt_id"] for v in registered}), "costs": costs(registered)})
 
     human = defaultdict(list)
-    for row in review_rows(db):
+    for row in review_rows(db, split):
         group = groups[row["protocol"]]
         outcome, mode = row["outcome"], row["mode"]
         group["reviews"]["skip" if outcome == "skip" else mode] += 1
@@ -95,11 +102,14 @@ def report_data(db):
             human[row["video_b"], row["dimension"], mode].append(1 - left)
 
     for row in db.execute("SELECT * FROM ratings ORDER BY dimension, elo DESC, model"):
-        groups[row["protocol"]]["elo"].append({"dimension": row["dimension"], "model": row["model"],
-                                               "elo": round(row["elo"], 2), "votes": row["votes"]})
+        if row["protocol"] in groups:
+            groups[row["protocol"]]["elo"].append({"dimension": row["dimension"], "model": row["model"],
+                                                   "elo": round(row["elo"], 2), "votes": row["votes"]})
     method_by_model = defaultdict(set)
     for row in db.execute("SELECT * FROM scores ORDER BY video_id, dimension"):
-        video = videos[row["video_id"]]
+        video = videos.get(row["video_id"])
+        if video is None:
+            continue
         group = groups[video["protocol"]]
         dim, method = row["dimension"], row["method"]
         sample = {"video_id": video["id"], "model": video["model"], "prompt_id": video["prompt_id"], "dimension": dim}
@@ -107,7 +117,7 @@ def report_data(db):
             evidence = json.loads(row["evidence"])
             group["needs_review"].append({**sample, "status": row["status"], "method": method,
                                           "reason": evidence.get("error") or evidence.get("reason") or "判据或采样证据不足"})
-        if row["score"] is None or row["status"] == "invalid_video":
+        if row["score"] is None or row["status"] != "scored":
             continue
         group["methods"].setdefault(dim, {})
         group["methods"][dim][method] = group["methods"][dim].get(method, 0) + 1
@@ -124,9 +134,12 @@ def report_data(db):
     all_keys = sorted({key for config in settings.values() for key in config})
     for key in all_keys:
         values = {protocol: config.get(key) for protocol, config in settings.items()}
-        status = "未对齐" if len(set(map(dump, values.values()))) > 1 else "一致"
-        if status == "一致" and any(v is None for v in values.values()) and key.startswith("thinking."):
+        if len(set(map(dump, values.values()))) > 1 or any(key not in config for config in settings.values()):
+            status = "未对齐"
+        elif key.startswith("thinking.") and None in values.values():
             status = "未知"
+        else:
+            status = "一致" if len(values) > 1 else "单一口径"
         alignment.append({"field": key, "status": status, "values": values})
 
     for group in groups.values():
@@ -177,7 +190,7 @@ def markdown(data):
         lines.extend(["暂无已导入视频。", ""])
     for number, group in enumerate(data["groups"], 1):
         config = group["config"]
-        lines.extend([f"## 口径 {number} · {config['dataset']['split']} · {group['protocol'][:12]}", ""])
+        lines.extend([f"## 口径 {number} · {config.get('dataset', {}).get('split', '工作台')} · {group['protocol'][:12]}", ""])
         for warning in group["warnings"]:
             lines.extend([f"> **{warning}**", ""])
         counts = group["reviews"]
@@ -216,15 +229,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
     parser.add_argument("--output", type=Path, default=ROOT / "runs" / "report.md")
+    parser.add_argument("--split", choices=SPLITS, default="public")
     args = parser.parse_args()
+    configure_logging()
+    started = time.perf_counter()
+    LOG.info("start split=%s", args.split)
     try:
-        with database(args.db) as db:
-            content = markdown(report_data(db))
+        with read_database(args.db) as db:
+            content = markdown(report_data(db, args.split))
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with args.output.open("x", encoding="utf-8") as handle:
             handle.write(content)
     except (OSError, sqlite3.Error) as exc:
+        LOG.error("report failed elapsed=%.3fs reason=%s", time.perf_counter() - started, exc)
         parser.exit(2, f"报告生成失败：{exc}\n")
+    LOG.info("complete split=%s elapsed=%.3fs", args.split, time.perf_counter() - started)
     print(args.output.resolve())
 
 

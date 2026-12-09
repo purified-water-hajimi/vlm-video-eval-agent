@@ -1,8 +1,10 @@
 """Use the same SQLite file for assignments, atomic reviews and ELO."""
 
 import csv
+import hmac
 import io
 import json
+import logging
 import random
 import secrets
 import time
@@ -18,15 +20,17 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictInt
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from ..common import REVIEW_DIMENSIONS, database, fingerprint
+from ..common import REVIEW_DIMENSIONS, RUN_SPLIT, SPLITS, database, fingerprint
 from ..report import report_data, review_rows
 
 COOKIE = "benchmark_session"
 WINDOW = 600
+LOG = logging.getLogger("video_eval.benchmark.human_eval")
 
 
 class Login(BaseModel):
     reviewer: str = Field(min_length=1, max_length=64)
+    access_key: str = Field(default="", max_length=256)
 
 
 class Vote(BaseModel):
@@ -36,7 +40,12 @@ class Vote(BaseModel):
 
 
 def session_for(db, request):
-    return db.execute("SELECT * FROM sessions WHERE id=?", (request.cookies.get(COOKIE),)).fetchone()
+    token = request.cookies.get(request.app.state.cookie)
+    if token and request.app.state.split == "private":
+        session_id, _, signature = token.partition(".")
+        expected = hmac.digest(request.app.state.private_key, session_id.encode(), "sha256").hex()
+        token = session_id if secrets.compare_digest(signature.encode(), expected.encode()) else None
+    return db.execute("SELECT * FROM sessions WHERE id=?", (token,)).fetchone()
 
 
 def active_session(db, request):
@@ -62,18 +71,27 @@ def lookup_video(db, video_id):
     return db.execute("SELECT * FROM videos WHERE id=?", (video_id,)).fetchone()
 
 
-def choose_assignment(db, session, mode):
+def scoped_assignment(db, assignment_id, reviewer_key, split):
+    return db.execute(f"""SELECT a.* FROM assignments a JOIN videos v ON v.id=a.video_a
+        JOIN runs r ON r.id=v.run_id WHERE a.id=? AND a.reviewer_key=? AND {RUN_SPLIT}=?""",
+        (assignment_id, reviewer_key, split)).fetchone()
+
+
+def choose_assignment(db, session, mode, split="public"):
     reviewer_key = session["reviewer_key"]
-    pending = db.execute("""SELECT a.* FROM assignments a LEFT JOIN reviews h ON h.assignment_id=a.id
-        WHERE a.reviewer_key=? AND a.mode=? AND h.id IS NULL ORDER BY a.started""", (reviewer_key, mode))
+    pending = db.execute(f"""SELECT a.* FROM assignments a LEFT JOIN reviews h ON h.assignment_id=a.id
+        JOIN videos v ON v.id=a.video_a JOIN runs r ON r.id=v.run_id
+        WHERE a.reviewer_key=? AND a.mode=? AND h.id IS NULL AND {RUN_SPLIT}=? ORDER BY a.started""",
+        (reviewer_key, mode, split))
     for assignment in pending:
         if all(video_path(lookup_video(db, assignment[key])) for key in ("video_a", "video_b") if assignment[key]):
             return assignment
     seen = {row[0] for row in db.execute("SELECT item_key FROM assignments WHERE reviewer_key=? AND mode=?",
                                         (reviewer_key, mode))}
     groups = defaultdict(dict)
-    for video in db.execute("""SELECT v.*, r.protocol FROM videos v JOIN runs r ON r.id=v.run_id
-        WHERE NOT EXISTS (SELECT 1 FROM scores s WHERE s.video_id=v.id AND s.status='invalid_video') ORDER BY v.id"""):
+    for video in db.execute(f"""SELECT v.*, r.protocol FROM videos v JOIN runs r ON r.id=v.run_id
+        WHERE {RUN_SPLIT}=? AND NOT EXISTS
+        (SELECT 1 FROM scores s WHERE s.video_id=v.id AND s.status='invalid_video') ORDER BY v.id""", (split,)):
         if video["run_id"] not in groups[video["protocol"], video["prompt_id"]] and video_path(video):
             groups[video["protocol"], video["prompt_id"]][video["run_id"]] = video
     eligible = []
@@ -118,8 +136,13 @@ def safe_csv_cell(value):
     return value
 
 
-def create_app(path, admin_key):
+def create_app(path, admin_key, split="public", *, private_key=None):
+    if split not in SPLITS or (split == "private" and (not private_key or private_key == admin_key)):
+        raise ValueError("保留集评审需要独立于后台码的访问码")
     app = FastAPI(title="视频生成 Benchmark", docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.split = split
+    app.state.cookie = COOKIE if split == "public" else f"{COOKIE}_private"
+    app.state.private_key = admin_key.encode()
 
     @app.middleware("http")
     async def local_requests(request, call_next):
@@ -127,7 +150,19 @@ def create_app(path, admin_key):
         same_origin = origin is None or origin == f"{request.url.scheme}://{request.headers.get('host')}"
         if not same_origin or (request.method == "POST" and request.headers.get("x-benchmark-workspace") != "1"):
             return JSONResponse({"detail": "只能从本机盲评工作台访问"}, status_code=403)
-        response = await call_next(request)
+        started = time.perf_counter()
+        route = request.url.path.split("/")[1]
+        if route == "api":
+            LOG.info("start request method=%s split=%s", request.method, split)
+        try:
+            response = await call_next(request)
+        except Exception:
+            LOG.exception("request failed split=%s elapsed=%.3fs", split, time.perf_counter() - started)
+            raise
+        if route == "api":
+            LOG.info("complete request route=%s status=%s elapsed=%.3fs",
+                     getattr(request.scope.get("route"), "path", "unknown"), response.status_code,
+                     time.perf_counter() - started)
         response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Content-Security-Policy"] = "frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
@@ -146,6 +181,8 @@ def create_app(path, admin_key):
 
     @app.post("/api/session")
     def login(data: Login, request: Request, response: Response):
+        if split == "private" and not secrets.compare_digest(data.access_key.encode(), private_key.encode()):
+            raise HTTPException(403, "保留集访问码无效")
         reviewer = unicodedata.normalize("NFKC", data.reviewer).strip()
         if not reviewer or len(reviewer) > 64 or not reviewer.isprintable():
             raise HTTPException(422, "请输入有效的评审员代号")
@@ -156,20 +193,23 @@ def create_app(path, admin_key):
                 return {"reviewer": existing["reviewer"]}
             session_id = secrets.token_urlsafe(24)
             db.execute("INSERT INTO sessions VALUES(?,?,?)", (session_id, reviewer, reviewer_key))
-        response.set_cookie(COOKIE, session_id, httponly=True, samesite="strict", max_age=30 * 86400)
+        token = session_id
+        if split == "private":
+            token += "." + hmac.digest(app.state.private_key, session_id.encode(), "sha256").hex()
+        response.set_cookie(app.state.cookie, token, httponly=True, samesite="strict", max_age=30 * 86400)
         return {"reviewer": reviewer}
 
     @app.get("/api/session")
     def who(request: Request):
         with database(path) as db:
             session = session_for(db, request)
-            return {"reviewer": session["reviewer"] if session else None}
+            return {"reviewer": session["reviewer"] if session else None, "private": split == "private"}
 
     @app.post("/api/next/{mode}")
     def next_item(mode: Literal["pair", "single"], request: Request):
         with database(path, write=True) as db:
             session = active_session(db, request)
-            assignment = choose_assignment(db, session, mode)
+            assignment = choose_assignment(db, session, mode, split)
             if assignment is None:
                 return {"assignment": None}
             case = json.loads(lookup_video(db, assignment["video_a"])["prompt"])
@@ -182,8 +222,7 @@ def create_app(path, admin_key):
     def media(assignment_id: str, side: Literal["a", "b"], request: Request):
         with database(path) as db:
             session = active_session(db, request)
-            assignment = db.execute("SELECT * FROM assignments WHERE id=? AND reviewer_key=?",
-                                    (assignment_id, session["reviewer_key"])).fetchone()
+            assignment = scoped_assignment(db, assignment_id, session["reviewer_key"], split)
             if not assignment or assignment[f"video_{side}"] is None:
                 raise HTTPException(404, "没有该评审视频")
             target = video_path(lookup_video(db, assignment[f"video_{side}"]))
@@ -197,8 +236,7 @@ def create_app(path, admin_key):
         with database(path, write=True) as db:
             now = time.time()
             session = active_session(db, request)
-            assignment = db.execute("SELECT * FROM assignments WHERE id=? AND reviewer_key=?",
-                                    (assignment_id, session["reviewer_key"])).fetchone()
+            assignment = scoped_assignment(db, assignment_id, session["reviewer_key"], split)
             if not assignment:
                 raise HTTPException(404, "没有该评审任务")
             if db.execute("SELECT 1 FROM reviews WHERE assignment_id=?", (assignment_id,)).fetchone():
@@ -224,13 +262,13 @@ def create_app(path, admin_key):
     def admin(request: Request):
         require_admin(request)
         with database(path) as db:
-            return report_data(db)
+            return report_data(db, split)
 
     @app.get("/api/admin/reviews.csv")
     def export(request: Request):
         require_admin(request)
         with database(path) as db:
-            rows = review_rows(db)
+            rows = review_rows(db, split)
             buffer = io.StringIO()
             writer = csv.writer(buffer)
             writer.writerow([column[0] for column in rows.description])

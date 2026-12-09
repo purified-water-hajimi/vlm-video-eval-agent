@@ -21,7 +21,7 @@
 <main class="wrap">
   <section id="review">
     <div class="panel">
-      <form id="login" class="row"><label for="reviewer">评审员代号</label><input id="reviewer" maxlength="64" required><button class="primary">开始或继续</button></form>
+      <form id="login" class="row"><label for="reviewer">评审员代号</label><input id="reviewer" maxlength="64" required><label id="privateLogin" hidden>保留集访问码 <input id="privateKey" type="password" autocomplete="off" maxlength="256"></label><button class="primary">开始或继续</button></form>
       <div id="session" class="row" hidden><strong id="reviewerName"></strong><button id="change">切换评审员</button><button id="pair" aria-pressed="true">两两对比</button><button id="single" aria-pressed="false">单条 1–5 分</button></div>
       <p id="status" role="status"></p>
     </div>
@@ -96,8 +96,9 @@
     const button = $('login').querySelector('button');
     button.disabled = true;
     try {
-      const response = await request('/api/session', 'POST', {reviewer: $('reviewer').value});
+      const response = await request('/api/session', 'POST', {reviewer: $('reviewer').value, access_key: $('privateKey').value});
       showSession((await response.json()).reviewer);
+      $('privateKey').value = '';
       await next();
     } catch (error) { status(error.message, true); }
     finally { button.disabled = false; }
@@ -228,6 +229,8 @@
     } catch (error) { status(error.message, true, 'adminStatus'); }
   };
   request('/api/session').then(response => response.json()).then(data => {
+    $('privateLogin').hidden = !data.private;
+    $('privateKey').required = data.private;
     if (!reviewer && data.reviewer) { showSession(data.reviewer); next(); }
   }).catch(error => status(error.message, true));
 </script>

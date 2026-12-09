@@ -22,6 +22,9 @@ REVIEW_DIMENSIONS = {
     "physics": "物理合理性", "aesthetics": "画面美学", "av_sync": "音画同步",
 }
 CHECKS = ("must_include", "must_avoid")
+SPLITS = ("public", "private")
+# Older alignment experiments use a separate database with no dataset field.
+RUN_SPLIT = "COALESCE(json_extract(r.config, '$.dataset.split'), 'public')"
 
 
 def unique_fields(pairs):
@@ -102,8 +105,9 @@ def load_config(path, prompt, prompts):
         raise ValueError("run_config 的题集划分与 prompt 不符")
     settings = {key: value for key, value in config.items() if key not in ("elapsed_seconds", "tokens")}
     settings["tool_permissions"] = sorted(set(settings["tool_permissions"]))
+    selected = [item for item in prompts.values() if item["public"] == prompt["public"]]
     settings["dataset"] = {**dataset, "split": split,
-                           "sha256": fingerprint(sorted(prompts.values(), key=lambda item: item["id"]))}
+                           "sha256": fingerprint(sorted(selected, key=lambda item: item["id"]))}
     usage = {"elapsed_seconds": elapsed, "tokens": tokens}
     return settings, usage
 

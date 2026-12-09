@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import logging
 import math
 import sqlite3
 import statistics
@@ -11,9 +12,12 @@ import sys
 import time
 from pathlib import Path
 
+from .activity import configure_logging
 from .common import (CHECKS, DEFAULT_DB, DIMENSIONS, ROOT, database, dump, exact_fields,
                      fingerprint, load_config, load_json, load_prompts, nonempty)
+from .metrics import load_metrics
 
+LOG = logging.getLogger("video_eval.benchmark.score")
 WIDTH, HEIGHT, FPS, LIMIT = 96, 54, 8, 60
 SEMANTIC = {"text_alignment", "multiple_objects", "multiview_consistency"}
 COLOR_CHECKS = {
@@ -174,6 +178,7 @@ def dimensions(value):
 
 def score(args):
     started = time.perf_counter()
+    LOG.info("start prompt=%s", args.prompt_id)
     prompts = load_prompts(args.prompts)
     prompt = prompts.get(args.prompt_id)
     if prompt is None:
@@ -194,14 +199,18 @@ def score(args):
     sha256 = digest.hexdigest()
     version = ffmpeg_call("ffmpeg", ["-version"]).decode(errors="replace").splitlines()[0].split()[:3]
     settings["scorer"] = {"version": "1", "ffmpeg": " ".join(version), "fps": FPS, "size": [WIDTH, HEIGHT]}
+    metrics = {}
+    if metrics_path := getattr(args, "metrics_json", None):
+        settings["scorer"]["external_metrics"], metrics = load_metrics(metrics_path, sha256, args.dims)
     protocol = fingerprint(settings)
     try:
         duration, frames = extract(path)
     except ValueError as exc:
         scores = {dim: result(0, "video_decode", {"error": str(exc)}, "invalid_video") for dim in args.dims}
     else:
-        pixel_dims = set(args.dims) - SEMANTIC
+        pixel_dims = set(args.dims) - SEMANTIC - metrics.keys()
         scores = objective([gray(frame) for frame in frames], pixel_dims) if pixel_dims else {}
+        scores.update({dim: result(*item) for dim, item in metrics.items()})
         for dim in set(args.dims) & SEMANTIC:
             if dim == prompt["dimension"] and control:
                 scores[dim] = color_check(frames)
@@ -243,6 +252,11 @@ def score(args):
         stored = {row["dimension"]: {"score": row["score"], "status": row["status"], "method": row["method"],
                                     "evidence": json.loads(row["evidence"])} for row in db.execute(
                   "SELECT * FROM scores WHERE video_id=?", (video_id,)) if row["dimension"] in args.dims}
+    for dimension, row in scores.items():
+        if row["status"].startswith("invalid_"):
+            LOG.warning("invalid sample video_id=%s dimension=%s reason=%s",
+                        video_id, dimension, row["evidence"].get("error"))
+    LOG.info("complete video_id=%s elapsed=%.3fs", video_id, time.perf_counter() - started)
     return {"run_id": run_id, "video_id": video_id, "model": model, "protocol": protocol, "prompt_id": prompt["id"],
             "video_sha256": sha256, "config": settings, "usage": usage, "scores": stored}
 
@@ -257,10 +271,13 @@ def main():
     parser.add_argument("--config", type=Path, default=ROOT / "run_config.json")
     parser.add_argument("--prompts", type=Path, default=ROOT / "prompts.json")
     parser.add_argument("--judge-json", type=Path)
+    parser.add_argument("--metrics-json", type=Path)
     args = parser.parse_args()
+    configure_logging()
     try:
         output = score(args)
     except (OSError, RuntimeError, ValueError, sqlite3.Error) as exc:
+        LOG.error("score failed: %s", exc)
         parser.exit(2, f"评分失败：{exc}\n")
     print(json.dumps(output, ensure_ascii=True, indent=2, allow_nan=False))
     return 2 if any(row["status"].startswith("invalid_") for row in output["scores"].values()) else 0
