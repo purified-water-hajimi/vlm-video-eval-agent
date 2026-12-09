@@ -18,7 +18,7 @@ from .cases import (CATEGORIES, CHECKLIST_VERSION, RUBRIC, RUBRIC_VERSION, gener
 from .codex_animation import CodexAnimationGenerator
 from .connections import Connections
 from .demo import run_demo
-from .judge import JUDGE_VERSION, MAX_CLIP_BYTES
+from .judge import JUDGE_VERSION, MAX_CLIP_BYTES, probe
 from .machine_models import scan_machine
 from .providers import discover_models, generate_model_cases, list_endpoint_models, make_judge, verify_vision
 from .questions import QuestionJudge
@@ -99,9 +99,11 @@ class Workspace:
     def human_review(self, ident, case_id, data=None):
         run, case, video = self.review_subject(ident, case_id)
         path = review_path(self.root, case, video)
+        duration = probe(video)["duration_s"] if data is not None and data.get("evidence_s") is not None else None
         with self.lock:
             return (load_review(path) if data is None
-                    else save_review(path, case, data, questions=bool(run.get("question_settings"))))
+                    else save_review(path, case, data, questions=bool(run.get("question_settings")),
+                                     duration=duration))
 
     def model_review(self, source_id, case_id, judge):
         source, case, video = self.review_subject(source_id, case_id)

@@ -398,7 +398,7 @@ function humanReviewForm(url, row, video) {
     timeLabel.textContent = seconds == null ? "未记录时间" : seconds.toFixed(2) + "s";
   }
   timestamp.addEventListener("click", () => {
-    if (video.readyState) setTime(Math.round(video.currentTime * 100) / 100);
+    if (video.readyState) setTime(video.currentTime);
   });
   const save = el("button", "保存人工标注", "outline compact");
   save.disabled = true;

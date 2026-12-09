@@ -8,7 +8,6 @@ from tempfile import TemporaryDirectory
 
 from .cases import RUBRIC, write_json
 from .checklist import LABELS
-from .judge import MAX_SECONDS
 from .questions import question_rules
 
 
@@ -26,9 +25,10 @@ def load_review(path):
             "note": "", "evidence_s": None}
 
 
-def save_review(path, case, data, *, questions=False):
+def save_review(path, case, data, *, questions=False, duration=None):
     previous = load_review(path)
-    if data.get("fingerprint") != path.stem or data.get("revision") != previous["revision"]:
+    revision = data.get("revision")
+    if data.get("fingerprint") != path.stem or type(revision) is not int or revision != previous["revision"]:
         raise ValueError("视频、判据或人工记录已变化，请重新打开后再保存")
     verdict, scores, checks = data.get("verdict"), data.get("scores"), data.get("checks")
     note, evidence_s = data.get("note"), data.get("evidence_s")
@@ -43,9 +43,9 @@ def save_review(path, case, data, *, questions=False):
                    for key, value in checks.items())
             or not isinstance(note, str) or len(note) > 2000):
         raise ValueError("人工标注里的评分、判定或备注无效")
-    if evidence_s is not None and (type(evidence_s) not in (int, float)
-                                   or not 0 <= evidence_s <= MAX_SECONDS or not math.isfinite(evidence_s)):
-        raise ValueError("人工证据时间点无效")
+    if evidence_s is not None and (type(evidence_s) not in (int, float) or duration is None
+                                   or not 0 <= evidence_s <= duration or not math.isfinite(evidence_s)):
+        raise ValueError("人工证据时间点须在视频时长内")
     retained = {key: value for key, value in previous["checks"].items() if key not in allowed_checks}
     review = {"fingerprint": path.stem, "revision": previous["revision"] + 1, "verdict": verdict,
               "scores": scores, "checks": {**retained, **checks}, "note": note.strip(), "evidence_s": evidence_s}

@@ -408,6 +408,12 @@ class WorkspaceTests(unittest.TestCase):
                     written = call(root + human_path, correction, "POST")
                     self.assertEqual(written["revision"], 1)
                     self.assertEqual(call(root + human_path), written)
+                    with self.assertRaises(HTTPError) as outside_clip:
+                        call(root + human_path, {**written, "evidence_s": 10}, "POST")
+                    with outside_clip.exception as error:
+                        self.assertEqual(error.code, 400)
+                        self.assertIn("视频时长内", json.load(error)["error"])
+                    self.assertEqual(call(root + human_path), written)
                     with self.assertRaises(HTTPError) as stale:
                         call(root + human_path, correction, "POST")
                     stale.exception.close()
