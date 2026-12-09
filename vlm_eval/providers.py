@@ -32,6 +32,7 @@ LOCAL_SERVERS = (
     ("Ollama", "http://127.0.0.1:11434/v1", "http://127.0.0.1:11434/api/tags"),
     ("LM Studio", "http://127.0.0.1:1234/v1", "http://127.0.0.1:1234/v1/models"),
     ("本地兼容服务", "http://127.0.0.1:8000/v1", "http://127.0.0.1:8000/v1/models"),
+    ("DSH 兼容端点", "http://127.0.0.1:3080/v1", "http://127.0.0.1:3080/v1/models"),
 )
 
 
@@ -281,6 +282,9 @@ def discover_models():
                    for item in raw if isinstance(item, dict)
                    and isinstance(item.get("model") or item.get("name") or item.get("id"), str)}
             return {"label": label, "base_url": base_url, "models": sorted(ids)}
+        except HTTPError as exc:
+            exc.close()
+            return None
         except (OSError, TypeError, ValueError, AttributeError):
             return None
 

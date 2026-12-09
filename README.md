@@ -53,6 +53,8 @@ VLM 容易依靠静态画面猜测时间顺序。运动与物理判据应引用�
 | Codex CLI | 复用 CLI 登录，通过 Codex 服务评测带时间戳的截图 | 有音轨时留待复审 |
 
 模型发现只说明本机服务报告了该模型，是否能看图由视觉验证检查。视觉验证只检查基础输入能力，六维质量和音画判断仍需对照实际素材验收。FFprobe 能独立识别要求声音却没有音轨的情况。当前的 badcase 聚合基于受控标签。
+
+检测到 `dsh` 时，扫描面板会显示 DeepSeek Harness 的安装状态。只有本机 3080 端口的 `/v1/models` 返回模型清单，才会把这些模型列为可选端点。DSH 登录属于当前 Harness 应用。独立使用 DeepSeek 抽帧裁判，可以通过面板预填官方端点 `https://api.deepseek.com` 和模型 `deepseek-flash`，再填写 API Key，执行视觉验证。 [DSH 模型配置](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/guide/providers.md) · [DeepSeek 图像输入](https://api-docs.deepseek.com/guides/vision/)
 [Codex App Server](https://learn.chatgpt.com/docs/app-server) · [Ollama 模型列表](https://docs.ollama.com/api/tags) · [LM Studio 兼容模型列表](https://lmstudio.ai/docs/developer/openai-compat/models) · [OpenAI 视觉输入](https://platform.openai.com/docs/guides/images-vision) · [阿里云视频输入](https://www.alibabacloud.com/help/en/model-studio/vision)
 
 ## 评测自己的视频

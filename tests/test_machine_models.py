@@ -10,10 +10,19 @@ from unittest.mock import patch
 
 from vlm_eval.codex_runtime import image_models, run_codex
 from vlm_eval.connections import Connections
-from vlm_eval.machine_models import downloaded_models
+from vlm_eval.machine_models import downloaded_models, scan_machine
 
 
 class MachineModelTests(unittest.TestCase):
+    def test_dsh_installation_does_not_imply_a_ready_model(self):
+        with patch("vlm_eval.machine_models.shutil.which", side_effect=lambda name: name if name == "dsh.cmd" else None), \
+                patch("vlm_eval.machine_models.discover_models", return_value=[]), \
+                patch("vlm_eval.machine_models.downloaded_models", return_value=[]), \
+                patch("vlm_eval.machine_models.codex_catalog", return_value={"status": "missing", "models": []}):
+            result = scan_machine()
+        self.assertTrue(result["dsh_installed"])
+        self.assertEqual(result["services"], [])
+
     def test_catalog_filters_text_only_and_hidden_models(self):
         result = image_models({"data": [
             {"model": "gpt-image-ready", "inputModalities": ["text", "image"], "isDefault": True},

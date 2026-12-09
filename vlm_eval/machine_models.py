@@ -1,6 +1,7 @@
 """Inventory of installed models, serving endpoints, and authenticated CLI models."""
 
 import os
+import shutil
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -31,9 +32,10 @@ def downloaded_models(home=None):
 
 
 def scan_machine():
+    dsh_installed = any(shutil.which(command) for command in ("dsh", "dsh.cmd", "dsh.ps1"))
     with ThreadPoolExecutor(max_workers=3) as pool:
         services = pool.submit(discover_models)
         downloaded = pool.submit(downloaded_models)
         codex = pool.submit(codex_catalog)
         return {"services": services.result(), "downloaded": downloaded.result(),
-                "codex": codex.result()}
+                "codex": codex.result(), "dsh_installed": dsh_installed}

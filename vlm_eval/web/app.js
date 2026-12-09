@@ -565,9 +565,9 @@ function fillProfile(profile) {
 
 async function discover() {
   $("rescan").disabled = true;
-  $("discover-results").textContent = "正在检查模型服务、已登录的 Codex CLI 和下载目录…";
+  $("discover-results").textContent = "正在检查模型服务、Codex CLI、DSH 和下载目录…";
   try {
-    const { services, codex, downloaded } = await api("/api/machine-models");
+    const { services, codex, downloaded, dsh_installed: dshInstalled } = await api("/api/machine-models");
     const apiButtons = services.flatMap((server) => server.models.map((model) => {
       const button = el("button", server.label + " · " + model, "detected");
       button.type = "button";
@@ -598,10 +598,33 @@ async function discover() {
       unavailable: codex.detail || "Codex 模型目录暂不可用。",
       ready: "该账户目录暂未列出支持图像输入的模型。",
     };
+    const dshEndpoint = services.find((server) => server.base_url === "http://127.0.0.1:3080/v1");
+    const dshItems = [];
+    if (dshInstalled) {
+      dshItems.push(el("h3", "DeepSeek Harness · 已安装", "inventory-label"));
+      dshItems.push(el("p", dshEndpoint?.models.length
+        ? "3080 端口有可查询的兼容模型，见运行中的模型服务。"
+        : "3080 端口未返回兼容模型清单。DSH 的应用内登录与评测工作台的连接分开管理。"));
+      const direct = el("button", "配置 DeepSeek 官方 API · 抽帧", "detected");
+      direct.type = "button";
+      direct.addEventListener("click", () => {
+        const existing = state.connections.find((profile) => profile.provider === "chat-frames" &&
+          profile.base_url === "https://api.deepseek.com" && profile.model === "deepseek-flash");
+        fillProfile(existing || null);
+        if (!existing) {
+          $("base-url").value = "https://api.deepseek.com";
+          $("model-id").value = "deepseek-flash";
+          $("connection-status").textContent = "请填写 DeepSeek API Key，然后验证视觉输入。";
+        }
+        $(existing?.has_key ? "verify-model" : "api-key").focus();
+      });
+      dshItems.push(direct);
+    }
     $("local-summary").textContent = "扫描这台电脑 · " + (apiButtons.length + codexButtons.length) + " 个可选";
     $("discover-results").replaceChildren(
       el("h3", "Codex CLI · 使用现有登录", "inventory-label"),
       ...(codexButtons.length ? codexButtons : [el("p", catalogMessages[codex.status])]),
+      ...dshItems,
       el("h3", "运行中的模型服务", "inventory-label"),
       ...(apiButtons.length ? apiButtons : [el("p", "默认本机端口没有返回模型。")]),
       el("h3", "已下载的模型", "inventory-label"),
