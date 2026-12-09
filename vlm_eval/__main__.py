@@ -9,6 +9,7 @@ from .calibration import calibrate, export_labels, load_labels
 from .cases import CHECKLIST_VERSION, RUBRIC_VERSION, load_cases, write_json
 from .judge import JUDGE_VERSION, probe, score_clip
 from .providers import make_judge, verify_vision
+from .questions import QuestionJudge
 from .reports import compare, load_run, summarize, write_report
 
 
@@ -37,6 +38,9 @@ def evaluate(cases, videos, judge, generator, progress=None):
     if hasattr(judge, "provider"):
         result.update(provider=judge.provider, backend=judge.backend,
                       audio_supported=getattr(judge, "audio_supported", True))
+    if getattr(judge, "question_settings", None):
+        result["question_settings"] = judge.question_settings
+        result["judge_version"] = judge.question_settings["version"]
     return result
 
 
@@ -53,6 +57,12 @@ def run_live(args):
     key = next((os.environ[name] for name in env_names if os.environ.get(name)), "")
     judge = make_judge(args.provider, args.model, key, base_url=args.base_url,
                        recheck=not args.no_recheck, audio=args.audio)
+    if args.questions or args.review_model or args.text_model or args.all_votes:
+        def alternate(model):
+            return make_judge(args.provider, model, key, base_url=args.base_url,
+                              audio=args.audio) if model else None
+
+        judge = QuestionJudge(judge, alternate(args.review_model), alternate(args.text_model), all_votes=args.all_votes)
     verify_vision(judge)
     result = evaluate(cases, args.videos, judge, args.generator)
     write_json(args.output, result)
@@ -126,6 +136,10 @@ def main():
     live.add_argument("--audio", action="store_true", help="兼容视频接口的模型支持音频理解")
     live.add_argument("--generator", required=True, help="被评测的视频生成器或版本标签")
     live.add_argument("--no-recheck", action="store_true", help="关闭高帧率复核")
+    live.add_argument("--questions", action="store_true", help="使用重点采样、逐项问答与选择性三轮复核")
+    live.add_argument("--all-votes", action="store_true", help="以问答模式评测，每条判据都运行三次")
+    live.add_argument("--review-model", help="问答分歧时复判，同一服务的视觉模型 ID")
+    live.add_argument("--text-model", help="根据视觉观察描述复核指令遵循，同一服务的文本模型 ID")
     live.set_defaults(handler=run_live)
 
     report = commands.add_parser("report", help="按维度和标签汇总 badcase")

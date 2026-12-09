@@ -129,6 +129,7 @@ def color_video(colors):
 
 
 def verify_vision(judge):
+    judge = getattr(judge, "primary", judge)
     colors = secrets.SystemRandom().sample(list(PROBE_COLORS), 2)
     text = ("Read the two solid colors in visual order. For a video, read the first "
             "and second half. Choose from RED, GREEN, BLUE, YELLOW, WHITE, BLACK. "
@@ -202,8 +203,8 @@ class ChatJudge(AdaptiveJudge):
                       "fps": fps}], f"请求每秒采样 {fps} 帧")
         return image_parts(source, media["duration_s"], fps)
 
-    def payload(self, parts, instruction, dimensions, case=None):
-        schema = json.dumps(criteria(dimensions, case), ensure_ascii=False)
+    def payload(self, parts, instruction, dimensions, case=None, *, schema=None):
+        schema = json.dumps(schema if schema is not None else criteria(dimensions, case), ensure_ascii=False)
         return {"model": self.name, "stream": False, "messages": [{
             "role": "user", "content": [
                 {"type": "text", "text": instruction + "\n只返回符合以下结构的 JSON 对象：" + schema},

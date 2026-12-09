@@ -48,6 +48,7 @@ def summarize(run, threshold):
     groups = defaultdict(list)
     review = []
     errors = []
+    questions = bool(run.get("question_settings"))
     for dimension, (title, _, _) in RUBRIC.items():
         items = [(row["case"]["case_id"], row["scores"][dimension])
                  for row in rows if row["status"] == "ok"]
@@ -55,7 +56,16 @@ def summarize(run, threshold):
         for case_id, item in items:
             if item["status"] == "review":
                 review.append((case_id, title, item["reason"]))
-            if item["status"] == "scored" and item["score"] <= threshold:
+            if questions and item.get("checks"):
+                failed = defaultdict(list)
+                for check in item["checks"]:
+                    if check["verdict"] == "fail":
+                        failed[check["tag"]].append(check)
+                for tag, checks in failed.items():
+                    groups[dimension, tag].append((case_id, {**item,
+                        "reason": "；".join(check["reason"] for check in checks),
+                        "evidence": [span for check in checks for span in check["evidence"]]}))
+            elif item["status"] == "scored" and item["score"] <= threshold:
                 for tag in item["tags"] or ["unclassified"]:
                     groups[dimension, tag].append((case_id, item))
             elif item.get("critical_failure"):
@@ -76,7 +86,8 @@ def summarize(run, threshold):
         if row["status"] == "error":
             errors.append((row["case"]["case_id"], row["error"]))
 
-    lines += ["", f"## Badcase 分组（≤ {threshold} 分或已证实的关键失败）", "",
+    group_label = "确认的逐项缺陷或低分" if questions else f"≤ {threshold} 分或已证实的关键失败"
+    lines += ["", f"## Badcase 分组（{group_label}）", "",
               f"{len({case_id for entries in groups.values() for case_id, _ in entries})} 个用例，"
               f"{len(groups)} 个缺陷组，{sum(map(len, groups.values()))} 条标签命中。"
               "同一用例可以进入多个组。"]
@@ -109,6 +120,27 @@ def summarize(run, threshold):
                              f"权重 {check['weight']}{critical} · {cell(check['reason'])}"
                              + (f" · {timecodes}" if timecodes else ""))
             lines.append("")
+    traces = [(row["case"]["case_id"], row["recheck"]) for row in rows
+              if (row.get("recheck") or {}).get("protocol")]
+    if traces:
+        lines += ["", "## 问答及复核记录", ""]
+        answers = {"pass": "是", "fail": "否", "review": "证据不足"}
+        for case_id, trace in traces:
+            lines += [f"### {cell(case_id)}", ""]
+            for step in trace["rounds"]:
+                result = f" · {cell(step['error'])}" if step.get("error") else ""
+                sampling = step.get("sampling", {})
+                frames = sampling.get("frames", [])
+                timing = "，".join(f"{frame['s']:.3f}s {frame['kind']}" for frame in frames)
+                if sampling.get("fps"):
+                    timing = f"原生视频 {sampling['fps']}fps"
+                lines.append(f"- {cell(step['stage'])} · {cell(step.get('actual_model', step['model']))}"
+                             + (f" · {timing}" if timing else "") + result)
+            for key, votes in trace["questions"].items():
+                if len(votes) > 1:
+                    lines.append(f"- {cell(key)} · {' / '.join(answers[vote['verdict']] for vote in votes)}")
+            if trace.get("description_error"):
+                lines.append(f"- 观察描述失败 · {cell(trace['description_error'])}")
     lines += ["", f"## 待复审（{len(review)}）", ""]
     lines += [f"- {cell(case_id)} · {title} · {cell(reason)}" for case_id, title, reason in review]
     lines += ["", f"## 处理失败（{len(errors)}）", ""]
@@ -121,11 +153,40 @@ def summarize(run, threshold):
     return lines
 
 
+def align_checks(run, human_checks):
+    counts = defaultdict(lambda: {"agree": 0, "false_pass": 0, "false_fail": 0, "undecided": 0})
+    for row in run["rows"]:
+        items = [(key, check) for key, item in row.get("scores", {}).items() for check in item.get("checks", [])]
+        if not items:
+            continue
+        labels = human_checks(row)
+        for dimension, check in items:
+            human, machine = labels.get(check["id"]), check["verdict"]
+            if human not in ("pass", "fail"):
+                continue
+            bucket = counts[dimension]
+            if machine == human:
+                bucket["agree"] += 1
+            elif machine == "pass":
+                bucket["false_pass"] += 1
+            elif machine == "fail":
+                bucket["false_fail"] += 1
+            else:
+                bucket["undecided"] += 1
+    if not counts:
+        return []
+    lines = ["", "## 判据与人工标注的一致性", "", "仅统计已标注通过或不通过的人工判据。", "",
+             "| 维度 | 一致 | 漏判缺陷 | 错判缺陷 | 机器未明确判定 |", "| --- | ---: | ---: | ---: | ---: |"]
+    for dimension, stats in counts.items():
+        lines.append(f"| {RUBRIC[dimension][0]} | " + " | ".join(str(value) for value in stats.values()) + " |")
+    return lines
+
+
 def compare(baseline, candidate, min_drop):
     if not all(run.get("evaluated", True) for run in (baseline, candidate)):
         raise ValueError("请比较已经完成评分的记录")
     for key in ("rubric_version", "judge_version", "judge", "recheck", "provider", "backend",
-                "audio_supported"):
+                "audio_supported", "question_settings"):
         if baseline.get(key) != candidate.get(key):
             raise ValueError(f"两次评测的 {key} 不同，无法直接比较")
     before = {r["case"]["case_id"]: r for r in baseline["rows"]}

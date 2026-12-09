@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from .cases import RUBRIC, write_json
 from .checklist import LABELS
 from .judge import MAX_SECONDS
+from .questions import question_rules
 
 
 def review_path(root, case, clip):
@@ -25,13 +26,14 @@ def load_review(path):
             "note": "", "evidence_s": None}
 
 
-def save_review(path, case, data):
+def save_review(path, case, data, *, questions=False):
     previous = load_review(path)
     if data.get("fingerprint") != path.stem or data.get("revision") != previous["revision"]:
         raise ValueError("视频、判据或人工记录已变化，请重新打开后再保存")
     verdict, scores, checks = data.get("verdict"), data.get("scores"), data.get("checks")
     note, evidence_s = data.get("note"), data.get("evidence_s")
-    allowed_checks = {rule["id"] for rule in case.get("criteria", [])}
+    rules = [rule for key in RUBRIC for rule in question_rules(case, key)] if questions else case.get("criteria", [])
+    allowed_checks = {rule["id"] for rule in rules}
     if (not isinstance(verdict, str) or (verdict and verdict not in LABELS)
             or not isinstance(scores, dict)
             or any(key not in RUBRIC or type(value) is not int or not 1 <= value <= 5
@@ -44,8 +46,9 @@ def save_review(path, case, data):
     if evidence_s is not None and (type(evidence_s) not in (int, float)
                                    or not 0 <= evidence_s <= MAX_SECONDS or not math.isfinite(evidence_s)):
         raise ValueError("人工证据时间点无效")
+    retained = {key: value for key, value in previous["checks"].items() if key not in allowed_checks}
     review = {"fingerprint": path.stem, "revision": previous["revision"] + 1, "verdict": verdict,
-              "scores": scores, "checks": checks, "note": note.strip(), "evidence_s": evidence_s}
+              "scores": scores, "checks": {**retained, **checks}, "note": note.strip(), "evidence_s": evidence_s}
     path.parent.mkdir(exist_ok=True)
     with TemporaryDirectory(prefix=".review-", dir=path.parent) as folder:
         draft = Path(folder) / path.name

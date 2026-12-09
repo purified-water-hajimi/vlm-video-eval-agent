@@ -64,6 +64,17 @@ class ModelHandler(BaseHTTPRequestHandler):
                 {"finish_reason": "stop", "message": {"content": answer}}]})
         else:
             schema = json.loads(content[0]["text"].split("只返回符合以下结构的 JSON 对象：", 1)[1])
+            if all("/" in key for key in schema["required"]):
+                time_s = float(content[1]["text"].split()[1].split("s")[0])
+                answers = {}
+                for key in schema["required"]:
+                    fail = key == "motion/qa_motion_1"
+                    answers[key] = {"answer": "no" if fail else "yes", "reason": "模拟逐项观察",
+                                    "tag": "jump" if fail else None,
+                                    "evidence": [{"start_s": time_s, "end_s": time_s,
+                                                  "observation": "测试采样帧"}]}
+                return self.respond({"model": MODEL, "choices": [
+                    {"finish_reason": "stop", "message": {"content": json.dumps(answers)}}]})
             output = {}
             for key in schema["required"]:
                 output[key] = {"status": "scored", "score": 2 if key == "motion" else 4,
@@ -279,6 +290,28 @@ class WorkspaceTests(unittest.TestCase):
                     self.assertEqual(call(root + f"/api/runs/{review_id}/human-review/{CASE['case_id']}"), written)
                     self.assertNotIn(correction["note"], json.dumps(model_api.requests[-1], ensure_ascii=False))
                     self.assertEqual(call(root + f"/api/runs/{ident}"), result)
+
+                    qa = call(root + "/api/prepare", {"cases": cases, "generator": "qa-v1"}, "POST")["id"]
+                    call(root + f"/api/upload/{qa}/{CASE['case_id']}", fixture.read_bytes(), "PUT")
+                    call(root + "/api/start", {"id": qa, "model": settings, "question_pipeline": {"reviewer": ""}}, "POST")
+                    for _ in range(140):
+                        history = call(root + "/api/state")["history"]
+                        if any(row["id"] == qa for row in history):
+                            break
+                        time.sleep(.1)
+                    qa_result = call(root + f"/api/runs/{qa}")
+                    self.assertEqual(qa_result["judge_version"], "qa-1")
+                    qa_row = qa_result["rows"][0]
+                    self.assertGreater(qa_row["scores"]["motion"]["score"], 2)
+                    self.assertEqual([check["verdict"] for check in qa_row["scores"]["motion"]["checks"]],
+                                     ["fail", "pass", "pass"])
+                    human_questions = root + f"/api/runs/{qa}/human-review/{CASE['case_id']}"
+                    record = call(human_questions)
+                    call(human_questions, {**record, "checks": {"qa_motion_1": "fail"}}, "POST")
+                    _, report = call(root + f"/api/runs/{qa}/report")
+                    markdown = report.decode()
+                    for expected in ("运动质量 / jump（1）", "否 / 否 / 否", "| 运动质量 | 1 | 0 | 0 | 0 |"):
+                        self.assertIn(expected, markdown)
 
                     second = call(root + "/api/prepare", {"cases": cases, "generator": "text-v1"},
                                   "POST")["id"]

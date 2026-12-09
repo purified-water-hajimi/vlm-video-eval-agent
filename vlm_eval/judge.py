@@ -244,10 +244,11 @@ class GeminiJudge(AdaptiveJudge):
         return ([{"inlineData": {"mimeType": "video/mp4", "data": clip},
                   "videoMetadata": {"fps": fps}}], f"请求每秒采样 {fps} 帧")
 
-    def payload(self, parts, instruction, dimensions, case=None):
+    def payload(self, parts, instruction, dimensions, case=None, *, schema=None):
         return {"contents": [{"parts": [*parts, {"text": instruction}]}],
                 "generationConfig": {"responseMimeType": "application/json",
-                                     "responseJsonSchema": criteria(dimensions, case)}}
+                                     "responseJsonSchema": schema if schema is not None
+                                     else criteria(dimensions, case)}}
 
     def response_text(self, response):
         candidate = response["candidates"][0]

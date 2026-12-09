@@ -20,7 +20,8 @@ from .demo import run_demo
 from .judge import JUDGE_VERSION, MAX_CLIP_BYTES
 from .machine_models import scan_machine
 from .providers import discover_models, generate_model_cases, list_endpoint_models, make_judge, verify_vision
-from .reports import compare, load_run, summarize
+from .questions import QuestionJudge
+from .reports import align_checks, compare, load_run, summarize
 from .reviews import load_review, review_path, save_review
 from .video_generation import WAN_MODEL, WanVideoGenerator, render_local
 
@@ -39,6 +40,24 @@ def judge_from(settings, connections):
                       connections.key_for(settings), base_url=settings.get("base_url", ""),
                       audio=settings.get("audio") is True,
                       recheck=settings.get("recheck", True) is True)
+
+
+def saved_judge(profile_id, connections):
+    profile = next((item for item in connections.status()["profiles"] if item["id"] == profile_id), None)
+    if profile is None or profile["key_required"]:
+        raise ValueError("请先保存可用的裁判连接")
+    return judge_from({**profile, "profile_id": profile_id}, connections)
+
+
+def evaluation_judge(data, connections):
+    primary = judge_from(data["model"], connections)
+    options = data.get("question_pipeline")
+    if not options:
+        return primary
+    reviewer_id, text_id = options.get("reviewer"), options.get("interpreter")
+    reviewer = saved_judge(reviewer_id, connections) if reviewer_id else None
+    interpreter = saved_judge(text_id, connections) if text_id else None
+    return QuestionJudge(primary, reviewer, interpreter, all_votes=options.get("all_votes") is True)
 
 
 class Workspace:
@@ -73,13 +92,16 @@ class Workspace:
         return run, row["case"], self.clip_path(row)
 
     def human_review(self, ident, case_id, data=None):
-        _, case, video = self.review_subject(ident, case_id)
+        run, case, video = self.review_subject(ident, case_id)
         path = review_path(self.root, case, video)
         with self.lock:
-            return load_review(path) if data is None else save_review(path, case, data)
+            return (load_review(path) if data is None
+                    else save_review(path, case, data, questions=bool(run.get("question_settings"))))
 
     def model_review(self, source_id, case_id, judge):
         source, case, video = self.review_subject(source_id, case_id)
+        if source.get("question_settings"):
+            judge = QuestionJudge(judge, all_votes=source["question_settings"].get("all_votes", False))
         ident, cases, generator = self.create_run([case], source["generator"], None)
         videos = self.result_path(ident).parent / "videos"
 
@@ -149,7 +171,7 @@ class Workspace:
             cases, category = data["cases"], data.get("category")
             wan = WanVideoGenerator(data["video_settings"])
             generator = f"{WAN_MODEL} · 720p · {wan.duration}s"
-            judge = judge_from(data["model"], self.connections) if auto_score else None
+            judge = evaluation_judge(data, self.connections) if auto_score else None
         else:
             raise ValueError("请选择有效的视频来源")
 
@@ -374,7 +396,14 @@ class Handler(BaseHTTPRequestHandler):
                 ident, action = match.groups()
                 run = load_run(space.result_path(ident))
                 if action == "report":
-                    return self.send_bytes(("\n".join(summarize(run, 2)) + "\n").encode("utf-8"),
+                    def human_checks(row):
+                        try:
+                            return space.human_review(ident, row["case"]["case_id"])["checks"]
+                        except (OSError, ValueError):
+                            return {}
+
+                    lines = summarize(run, 2) + align_checks(run, human_checks)
+                    return self.send_bytes(("\n".join(lines) + "\n").encode("utf-8"),
                                            "text/plain; charset=utf-8")
                 if action and action.startswith("video/"):
                     case_id = action.split("/")[1]
@@ -427,12 +456,7 @@ class Handler(BaseHTTPRequestHandler):
             ident, mode, case_id = review.groups()
             if mode == "human-review":
                 return self.send_json(space.human_review(ident, case_id, data))
-            profile_id = data.get("profile_id")
-            profile = next((item for item in space.connections.status()["profiles"]
-                            if item["id"] == profile_id), None)
-            if profile is None or profile["key_required"]:
-                raise ValueError("请先保存可用的视觉裁判连接")
-            judge = judge_from({**profile, "profile_id": profile_id}, space.connections)
+            judge = saved_judge(data.get("profile_id"), space.connections)
             return self.send_json({"id": space.model_review(ident, case_id, judge)}, 202)
         if path == "/api/demo":
             return self.send_json({"id": space.demo()})
@@ -462,7 +486,7 @@ class Handler(BaseHTTPRequestHandler):
             ident = data["id"]
             if not isinstance(ident, str) or not re.fullmatch("[a-f0-9]{32}", ident):
                 raise ValueError("无效任务 ID")
-            space.start(ident, judge_from(data["model"], space.connections))
+            space.start(ident, evaluation_judge(data, space.connections))
             return self.send_json({"id": ident})
         return self.send_json({"error": "接口不存在"}, 404)
 
