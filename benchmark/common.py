@@ -131,6 +131,10 @@ CREATE TABLE IF NOT EXISTS scores (
 CREATE TABLE IF NOT EXISTS sessions (
     id TEXT PRIMARY KEY, reviewer TEXT NOT NULL, reviewer_key TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS session_access (
+    reviewer_key TEXT NOT NULL, split TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES sessions(id),
+    expires REAL NOT NULL, PRIMARY KEY(reviewer_key, split)
+);
 CREATE TABLE IF NOT EXISTS assignments (
     id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES sessions(id), reviewer_key TEXT NOT NULL,
     mode TEXT NOT NULL, protocol TEXT NOT NULL, dimension TEXT NOT NULL, item_key TEXT NOT NULL,

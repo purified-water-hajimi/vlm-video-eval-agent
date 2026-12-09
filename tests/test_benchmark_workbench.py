@@ -7,6 +7,7 @@ import unittest
 from argparse import Namespace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from benchmark.common import ROOT, database, load_prompts
 from benchmark.report import markdown, report_data
@@ -86,8 +87,10 @@ class BenchmarkWorkbenchTests(unittest.TestCase):
                                              prompts=ROOT / "prompts.json", judge_json=None))
                 self.assertEqual(len(submission["scores"]), 6)
             headers = {"X-Benchmark-Workspace": "1", "Origin": "http://127.0.0.1"}
-            with TestClient(create_app(database_path, "fixture"), base_url="http://127.0.0.1") as client:
+            app = create_app(database_path, "fixture")
+            with TestClient(app, base_url="http://127.0.0.1") as client:
                 self.assertEqual(client.get("/").status_code, 200)
+                self.assertEqual(client.get("/leaderboard").status_code, 200)
                 self.assertEqual(client.post("/api/session", json={"reviewer": "qa"}).status_code, 403)
                 self.assertEqual(client.get("/api/admin").status_code, 403)
                 self.assertEqual(client.post("/api/session", json={"reviewer": "qa"}, headers=headers).status_code, 200)
@@ -95,6 +98,15 @@ class BenchmarkWorkbenchTests(unittest.TestCase):
                 self.assertEqual(len(pair["videos"]), 2)
                 self.assertNotIn("Demo-A", str(pair))
                 self.assertEqual(client.post("/api/next/pair", headers=headers).json(), pair)
+                with TestClient(app, base_url="http://127.0.0.1") as another:
+                    self.assertEqual(another.get(pair["videos"][0]).status_code, 401)
+                    self.assertEqual(another.post("/api/session", headers=headers, json={"reviewer": "QA"}).status_code, 409)
+                    another.post("/api/session", headers=headers, json={"reviewer": "second"}).raise_for_status()
+                    self.assertEqual(another.get(pair["videos"][0]).status_code, 404)
+                    with patch.dict("benchmark.human_eval.app.REQUEST_LIMITS", {"next": 2}):
+                        blocked = another.post("/api/next/pair", headers=headers)
+                        self.assertEqual(blocked.status_code, 429)
+                        self.assertGreater(int(blocked.headers["Retry-After"]), 0)
                 clip = client.get(pair["videos"][0], headers={"Range": "bytes=0-9"})
                 self.assertEqual((clip.status_code, len(clip.content)), (206, 10))
                 vote = "/api/review/" + pair["assignment"]
@@ -111,10 +123,19 @@ class BenchmarkWorkbenchTests(unittest.TestCase):
                 admin_headers = {"X-Benchmark-Admin": "fixture"}
                 data = client.get("/api/admin", headers=admin_headers).json()
                 self.assertEqual(len(data["groups"][0]["models"]), 2)
+                self.assertEqual({point["mode"] for point in data["groups"][0]["points"]}, {"pair", "single"})
+                params = {"protocol": data["groups"][0]["protocol"], "dimension": "text_alignment", "size": 1}
+                self.assertEqual(client.get("/api/admin/leaderboard", params=params).status_code, 403)
+                page = client.get("/api/admin/leaderboard", params=params, headers=admin_headers).json()
+                self.assertTrue(page["has_next"])
+                self.assertEqual((page["rows"][0]["rank"], page["rows"][0]["elo"]), (1, 1516))
                 export = client.get("/api/admin/reviews.csv", headers=admin_headers)
                 records = list(csv.DictReader(io.StringIO(export.text.lstrip("\ufeff"))))
                 self.assertEqual(len(records), 3)
                 self.assertIn("'=fixture", [row["comment"] for row in records])
+                with database(database_path, write=True) as db:
+                    db.execute("UPDATE session_access SET expires=0 WHERE reviewer_key='qa'")
+                self.assertEqual(client.post("/api/next/pair", headers=headers).status_code, 401)
             with database(database_path) as db:
                 self.assertIn("Spearman", markdown(report_data(db)))
                 self.assertEqual([row[0] for row in db.execute(

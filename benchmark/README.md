@@ -45,6 +45,8 @@ python -m benchmark.report --db D:/private/eval.sqlite3 --split private --output
 
 启动前在当前进程环境分别设置 `BENCHMARK_PRIVATE_KEY`（评审登录）与 `BENCHMARK_ADMIN_KEY`（后台、CSV）。公开站和报告默认使用 `public`，即使误用混合 DB 也只查询公开协议。旧版题集哈希覆盖全题库，重新打分会创建按 split 指纹的新协议，旧票继续留在旧协议中。
 
+评审代号绑定浏览器会话 30 天，刷新可续评。代号已在另一会话使用时，页面会提示使用原有会话或输入其他代号。取题和评审登录按来源限流，投票另按来源及评审代号限流。维度榜需要后台访问码，可按评测口径和维度分页。后台散点图可按维度和人评模式筛选。
+
 ### 输出裁判判据
 
 从运行配置模板复制一份配置，将 `scoring_model.name` 设为 Gemini 请求模型 ID，`scoring_model.version` 设为返回的 `modelVersion`，将 `scoring_prompt_version` 设为 `benchmark-gemini-checklist-v1`。两条命令应使用同一份题库、视频和配置。
