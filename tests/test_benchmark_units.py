@@ -1,13 +1,14 @@
 """Statistical, pagination and evidence contracts that do not require video decoding."""
 
 import json
+import random
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from benchmark.common import database, dump
 from benchmark.report import leaderboard_page, report_data, spearman
-from benchmark.score import judged
+from benchmark.score import HEIGHT, WIDTH, color_check, gray, judged, objective
 
 try:
     from benchmark.human_eval.app import update_elo
@@ -29,6 +30,20 @@ class BenchmarkUnitTests(unittest.TestCase):
         self.assertEqual(spearman(points([3, 2, 4, 1], [3, 2, 4, 1])), 1)
         self.assertIsNone(spearman(points([1, 2], [1, 2])))
         self.assertIsNone(spearman(points([1, 1, 1], [1, 2, 3])))
+
+    def test_numpy_batches_preserve_scalar_evidence_at_batch_boundaries(self):
+        try:
+            from benchmark import pixel_batches
+        except ImportError:
+            self.skipTest("NumPy is optional")
+        random_bytes = random.Random(12)
+        frames = [random_bytes.randbytes(3 * WIDTH * HEIGHT) for _ in range(pixel_batches.BATCH_SIZE + 2)]
+        scalar = [gray(frame) for frame in frames]
+        batched = pixel_batches.grayscale(frames)
+        self.assertEqual(scalar, batched)
+        dims = {"subject_consistency", "motion_smoothness", "aesthetic_quality"}
+        self.assertEqual(objective(scalar, dims), objective(batched, dims, pixel_batches))
+        self.assertEqual(color_check(frames), color_check(frames, pixel_batches))
 
     def test_parameter_warnings_and_scope(self):
         with database(self.root / "bench.sqlite3", write=True) as db:

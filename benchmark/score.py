@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import math
+import os
 import sqlite3
 import statistics
 import subprocess
@@ -18,12 +19,14 @@ from .common import (CHECKS, DEFAULT_DB, DIMENSIONS, ROOT, database, dump, exact
 from .metrics import load_metrics
 
 LOG = logging.getLogger("video_eval.benchmark.score")
-WIDTH, HEIGHT, FPS, LIMIT = 96, 54, 8, 60
+WIDTH, HEIGHT, FPS, LIMIT = 96, 54, 8, 120
+LONG_CLIP_SECONDS = 60
 SEMANTIC = {"text_alignment", "multiple_objects", "multiview_consistency"}
 COLOR_CHECKS = {
     "must_include": ["0.5–1.5 秒全屏为红色", "2.5–3.5 秒全屏为蓝色"],
     "must_avoid": ["任一采样帧出现占画面 5% 以上的绿色"],
 }
+COLOR_THRESHOLDS = ((160, 80), (96, 60), (160, 80))
 
 
 def ffmpeg_call(program, args):
@@ -48,10 +51,15 @@ def extract(path):
     duration = float(streams[0].get("duration", media.get("format", {}).get("duration", "nan")))
     if not math.isfinite(duration) or not 0 < duration <= LIMIT:
         raise ValueError(f"视频流时长须在 0 到 {LIMIT} 秒之间")
+    # Keep one continuous decode and fps timeline. Split seeks can change VFR samples.
+    decoder_options = []
+    if duration > LONG_CLIP_SECONDS:
+        decoder_options = ["-threads", str(min(8, os.cpu_count() or 1))]
     raw = ffmpeg_call("ffmpeg", ["-v", "error", "-xerror", "-nostdin", "-protocol_whitelist", "file",
-                               "-i", str(path), "-map", "0:V:0", "-an", "-sn", "-dn",
+                               *decoder_options, "-i", str(path), "-map", "0:V:0", "-an", "-sn", "-dn",
                                "-vf", f"fps={FPS}:start_time=0,scale={WIDTH}:{HEIGHT}:flags=area",
-                               "-frames:v", str(FPS * LIMIT), "-pix_fmt", "rgb24", "-threads", "1",
+                               "-frames:v", str(FPS * (LIMIT if decoder_options else LONG_CLIP_SECONDS)),
+                               "-pix_fmt", "rgb24", "-threads", "1",
                                "-f", "rawvideo", "pipe:1"])
     size = WIDTH * HEIGHT * 3
     if not raw or len(raw) % size:
@@ -72,20 +80,22 @@ def mad(a, b):
     return statistics.fmean(abs(x - y) for x, y in zip(a, b)) / 255
 
 
-def objective(frames, dims):
+def objective(frames, dims, batches=None):
     evidence = {"sample_fps": FPS, "frames": len(frames), "size": [WIDTH, HEIGHT]}
     scores = {}
     if "subject_consistency" in dims:
         if len(frames) < 2:
             scores["subject_consistency"] = result(None, "first_frame_mad", evidence, "needs_review")
         else:
-            similarities = [1 - mad(frames[0], frame) for frame in frames[1:]]
+            differences = batches.differences(frames, first=True) if batches else [
+                mad(frames[0], frame) for frame in frames[1:]]
+            similarities = [1 - difference for difference in differences]
             average, worst = statistics.fmean(similarities), min(similarities)
             scores["subject_consistency"] = result(0.7 * average + 0.3 * worst, "first_frame_mad", {
                 **evidence, "mean_similarity": average, "min_similarity": worst,
                 "worst_time_s": (similarities.index(worst) + 1) / FPS})
     if "motion_smoothness" in dims:
-        changes = [mad(a, b) for a, b in zip(frames, frames[1:])]
+        changes = batches.differences(frames) if batches else [mad(a, b) for a, b in zip(frames, frames[1:])]
         if len(changes) < 2:
             scores["motion_smoothness"] = result(None, "frame_delta_jitter", evidence, "needs_review")
         else:
@@ -114,15 +124,21 @@ def checklist_result(checks, method):
     return result(passed / len(items), method, checks)
 
 
-def color_check(frames):
+def color_fractions(frames):
     fractions = []
+    (r_min, r_margin), (g_min, g_margin), (b_min, b_margin) = COLOR_THRESHOLDS
     for frame in frames:
         counts = [0, 0, 0]
         for r, g, b in zip(frame[::3], frame[1::3], frame[2::3]):
-            counts[0] += r >= 160 and r - max(g, b) >= 80
-            counts[1] += g >= 96 and g - max(r, b) >= 60
-            counts[2] += b >= 160 and b - max(r, g) >= 80
+            counts[0] += r >= r_min and r - max(g, b) >= r_margin
+            counts[1] += g >= g_min and g - max(r, b) >= g_margin
+            counts[2] += b >= b_min and b - max(r, g) >= b_margin
         fractions.append([value / (WIDTH * HEIGHT) for value in counts])
+    return fractions
+
+
+def color_check(frames, batches=None):
+    fractions = batches.color_fractions(frames, COLOR_THRESHOLDS) if batches else color_fractions(frames)
     include = []
     for index, (start, end, channel) in enumerate(((0.5, 1.5, 0), (2.5, 3.5, 2))):
         window = fractions[int(start * FPS):int(end * FPS) + 1]
@@ -203,17 +219,32 @@ def score(args):
     if metrics_path := getattr(args, "metrics_json", None):
         settings["scorer"]["external_metrics"], metrics = load_metrics(metrics_path, sha256, args.dims)
     protocol = fingerprint(settings)
+    decode_started = time.perf_counter()
     try:
         duration, frames = extract(path)
     except ValueError as exc:
+        usage["decoding_elapsed_seconds"] = round(time.perf_counter() - decode_started, 4)
         scores = {dim: result(0, "video_decode", {"error": str(exc)}, "invalid_video") for dim in args.dims}
     else:
+        usage["decoding_elapsed_seconds"] = round(time.perf_counter() - decode_started, 4)
+        LOG.info("decoded frames=%s duration=%.3fs elapsed=%.3fs", len(frames), duration,
+                 usage["decoding_elapsed_seconds"])
         pixel_dims = set(args.dims) - SEMANTIC - metrics.keys()
-        scores = objective([gray(frame) for frame in frames], pixel_dims) if pixel_dims else {}
+        batches = None
+        if duration > LONG_CLIP_SECONDS and (pixel_dims or control):
+            try:
+                from . import pixel_batches as batches
+            except ImportError:
+                LOG.info("NumPy unavailable; using scalar pixel scoring")
+        if pixel_dims:
+            grayscale = batches.grayscale(frames) if batches else [gray(frame) for frame in frames]
+            scores = objective(grayscale, pixel_dims, batches)
+        else:
+            scores = {}
         scores.update({dim: result(*item) for dim, item in metrics.items()})
         for dim in set(args.dims) & SEMANTIC:
             if dim == prompt["dimension"] and control:
-                scores[dim] = color_check(frames)
+                scores[dim] = color_check(frames, batches)
             elif dim == prompt["dimension"] and args.judge_json:
                 scores[dim] = judged(args.judge_json, prompt, settings, sha256, duration)
             else:

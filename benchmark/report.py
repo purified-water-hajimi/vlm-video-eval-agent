@@ -71,7 +71,8 @@ def flatten(config):
 
 def costs(videos):
     usage = [json.loads(video["usage"]) for video in videos]
-    fields = {key: [item[key] for item in usage] for key in ("elapsed_seconds", "scoring_elapsed_seconds")}
+    fields = {key: [item.get(key) for item in usage]
+              for key in ("elapsed_seconds", "decoding_elapsed_seconds", "scoring_elapsed_seconds")}
     fields.update({f"token.{key}": [item["tokens"][key] for item in usage] for key in ("input", "output", "thinking")})
     return {key: {"total": round(sum(known), 4) if (known := [v for v in values if v is not None]) else None,
                   "recorded": len(known), "videos": len(videos)} for key, values in fields.items()}
