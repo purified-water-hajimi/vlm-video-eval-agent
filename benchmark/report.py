@@ -7,9 +7,9 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from statistics import correlation, fmean
 
-from .common import DEFAULT_DB, DIMENSIONS, ROOT, database, dump
+from .common import DEFAULT_DB, DIMENSIONS, REVIEW_DIMENSIONS, ROOT, database, dump
 
-LABELS = {"overall": "整体", **DIMENSIONS}
+LABELS = {"overall": "整体", **REVIEW_DIMENSIONS}
 
 
 def review_rows(db):
@@ -137,15 +137,15 @@ def report_data(db):
         for dim, methods in group["methods"].items():
             signatures = {tuple(sorted(method_by_model[protocol, dim, model["model"]])) for model in group["models"]}
             if len(signatures) > 1:
-                group["warnings"].append(f"{DIMENSIONS[dim]}的机器判分覆盖或方法未对齐。")
+                group["warnings"].append(f"{REVIEW_DIMENSIONS[dim]}的机器判分覆盖或方法未对齐。")
             if len(methods) > 1:
-                group["warnings"].append(f"{DIMENSIONS[dim]}使用多种机器判分方法，分维度相关系数按方法计算。")
+                group["warnings"].append(f"{REVIEW_DIMENSIONS[dim]}使用多种机器判分方法，分维度相关系数按方法计算。")
         group["points"].sort(key=lambda item: item["gap"], reverse=True)
         for mode in ("pair", "single"):
             points = [point for point in group["points"] if point["mode"] == mode]
             group["correlations"].append({"mode": mode, "dimension": "overall", "method": "pooled",
                                           "n": len(points), "rho": spearman(points)})
-            for dim in DIMENSIONS:
+            for dim in (group["config"].get("review_dimensions") or DIMENSIONS):
                 subset = [point for point in points if point["dimension"] == dim]
                 for method in sorted({point["method"] for point in subset}) or [None]:
                     matched = [point for point in subset if point["method"] == method]

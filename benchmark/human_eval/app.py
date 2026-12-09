@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictInt
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from ..common import DIMENSIONS, database, fingerprint
+from ..common import REVIEW_DIMENSIONS, database, fingerprint
 from ..report import report_data, review_rows
 
 COOKIE = "benchmark_session"
@@ -175,7 +175,7 @@ def create_app(path, admin_key):
             case = json.loads(lookup_video(db, assignment["video_a"])["prompt"])
             assignment_id = assignment["id"]
             return {"assignment": assignment_id, "prompt": case["prompt"],
-                    "dimension": DIMENSIONS[assignment["dimension"]], "checkpoints": case["checkpoints"],
+                    "dimension": REVIEW_DIMENSIONS[assignment["dimension"]], "checkpoints": case["checkpoints"],
                     "videos": [f"/media/{assignment_id}/{side}" for side in ("a", "b")[:2 if mode == "pair" else 1]]}
 
     @app.get("/media/{assignment_id}/{side}")

@@ -11,7 +11,11 @@ from tempfile import TemporaryDirectory
 from benchmark.common import ROOT, database, load_prompts
 from benchmark.report import markdown, report_data
 from benchmark.score import dimensions, score
+from vlm_eval.alignment import prepare, report
+from vlm_eval.benchmark_link import clip_hash, comparison
+from vlm_eval.cases import write_json
 from vlm_eval.demo import render
+from vlm_eval.questions import answer_key, question_rules
 
 try:
     from fastapi.testclient import TestClient
@@ -23,6 +27,52 @@ except ImportError:
 @unittest.skipUnless(TestClient and shutil.which("ffmpeg") and shutil.which("ffprobe"),
                      "requires optional benchmark web and video dependencies")
 class BenchmarkWorkbenchTests(unittest.TestCase):
+    def test_workspace_samples_return_blind_ratings_and_paired_metrics(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            cases = [{"case_id": f"motion-{i}", "prompt": f"固定镜头测试运动 {i}", "focus": "motion",
+                      "check": "检查运动是否连贯"} for i in range(3)]
+            failure = {"verdict": "fail", "reason": "闪动", "tag": "jump",
+                       "evidence": [{"start_s": .75, "end_s": .8, "observation": "主体突然移位"}]}
+            rows = []
+            for index, case in enumerate(cases):
+                video = root / f"sample-{index}.mp4"
+                render(video, [.75, 1.75, 2.75], index * .1)
+                rows.append({"status": "ok", "case": case, "video": str(video), "video_sha256": clip_hash(video),
+                             "media": {"duration_s": 4}, "actual_model": "fixture-judge",
+                             "scores": {"motion": {"score": 4, "status": "scored"}},
+                             "recheck": {"questions": {answer_key(rule): [failure]
+                                                       for rule in question_rules(case, "motion")}}})
+            run = root / "result.json"
+            write_json(run, {"format_version": 1, "rubric_version": "1", "judge_version": "qa-1",
+                             "question_settings": {"version": "qa-1"}, "generator": "fixture-video", "rows": rows})
+            experiment = root / "experiment"
+            manifest = prepare(experiment, [run])
+            self.assertEqual(report(experiment)["status"], "awaiting_reviews")
+            database_path = experiment / "human.sqlite3"
+            headers = {"X-Benchmark-Workspace": "1"}
+            for name, rating in (("reviewer-one", 3), ("reviewer-two", 5)):
+                with TestClient(create_app(database_path, "fixture"), base_url="http://localhost") as client:
+                    client.post("/api/session", headers=headers, json={"reviewer": name}).raise_for_status()
+                    for _ in cases:
+                        task = client.post("/api/next/single", headers=headers).json()
+                        self.assertEqual(task["dimension"], "运动质量")
+                        self.assertNotIn("fixture-video", str(task))
+                        client.post("/api/review/" + task["assignment"], headers=headers,
+                                    json={"outcome": "score", "score": rating}).raise_for_status()
+            paired, = report(experiment)["groups"]
+            self.assertEqual((paired["fit_groups"], paired["labeled_n"], paired["paired_n"]), (2, 1, 1))
+            self.assertEqual((paired["first"]["mae"], paired["final"]["mae"], paired["human_pair_mae"]), (3, 0, 2))
+            self.assertIsNone(paired["calibrated"]["mae"])
+            self.assertEqual(len({sample["sha256"] for sample in manifest["samples"]}), 3)
+            digest = rows[0]["video_sha256"]
+            selected = [{"case_id": "matching", "sha256": digest, "prompt": cases[0]["prompt"]},
+                        {"case_id": "different-prompt", "sha256": digest, "prompt": "另一条提示词"}]
+            linked = comparison(database_path, selected)
+            self.assertEqual(linked["matched"], 1)
+            self.assertEqual(linked["cases"][0]["benchmark"][0]["single"], {"n": 2, "mean": 4})
+            self.assertEqual(linked["cases"][1]["benchmark"], [])
+
     def test_scoring_blind_review_and_report(self):
         self.assertEqual(len(load_prompts(ROOT / "prompts.json")), 120)
         with TemporaryDirectory() as folder:

@@ -11,8 +11,8 @@ from .checklist import LABELS
 from .questions import question_rules
 
 
-def review_path(root, case, clip):
-    media_hash = hashlib.sha256(clip.read_bytes()).hexdigest()
+def review_path(root, case, clip, media_hash=None):
+    media_hash = media_hash or hashlib.sha256(clip.read_bytes()).hexdigest()
     rubric = json.dumps({"category": "general", **case}, sort_keys=True, ensure_ascii=False)
     fingerprint = hashlib.sha256((media_hash + rubric).encode("utf-8")).hexdigest()
     return root / "human-reviews" / f"{fingerprint}.json"

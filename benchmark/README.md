@@ -34,6 +34,20 @@ python -m benchmark.report --db benchmark/runs/demo/demo.sqlite3 --output benchm
 
 默认 SQLite 和报告位置分别为 `benchmark/runs/benchmark.sqlite3`、`benchmark/runs/report.md`。报告重复生成时用 `--output` 指向新文件。SQLite 保存 `runs`、`videos`、`scores`、评审和 ELO 数据。视频通过路径和内容哈希登记，移动原件后可用同样参数重新导入。导入前请清除样片中会揭示模型身份的水印、片头或媒体元数据，并确保两边使用同样的处理流程。
 
+## 用主站结果做真人对齐实验
+
+使用相同用例、评分规则和裁判设置，保存每个生成模型的逐项问答结果。一个模型在同一题上只放一条成片。
+
+```powershell
+python -m vlm_eval alignment prepare runs/alignment runs/model-a/result.json runs/model-b/result.json
+python -m benchmark.human_eval --db runs/alignment/human.sqlite3
+python -m vlm_eval alignment report runs/alignment runs/alignment/report.json
+```
+
+`prepare` 复制已核对哈希的成片，生成独立盲评库，按提示词分配拟合和留出集。多个模型对同一题的成片始终在同一侧，重复视频也不会跨集。每条视频按用例的重点维度评分。每位真人评审员用自己的代号进入「单条 1–5 分」，按界面上的同一套判据独立打分。成对投票仍可用于偏好榜。
+
+`report` 只用单条人评作 1–5 分真值。默认每个样本至少两位评审员，报告真人互评误差和有效覆盖，并在同一批留出样本上比较首判与复核的 MAE 和 Spearman。只在每个裁判、维度有不少于三个独立拟合题组时估计分数偏差。成对偏好是相对比较，单独查看。报告状态为 `awaiting_reviews` 表示留出集还缺真人评分，`insufficient_pairs` 表示有真人评分但机器首判和复核缺少可成对的分数。
+
 ## 题库与配置
 
 - 120 道题按六个维度各 20 道。每维 16 道公开，4 道用于演练保留集流程。仓库中的题对可见仓库的人均可见。正式保留题另存于未公开位置，设 `public: false`，通过 `--prompts` 传入，并保管独立的 DB、导出和成片。

@@ -16,6 +16,7 @@
         <button data-view="overview" class="nav-button selected"><span aria-hidden="true">▦</span>评测概览</button>
         <button data-view="badcases" class="nav-button"><span aria-hidden="true">≡</span>缺陷报告</button>
         <button data-view="compare" class="nav-button"><span aria-hidden="true">⇄</span>版本对比</button>
+        <button data-view="alignment" class="nav-button"><span aria-hidden="true">◎</span>人评对照</button>
       </nav>
       <div class="history-title">评测记录 <span id="history-count">0</span></div>
       <div id="history" class="history"></div>
@@ -52,6 +53,13 @@
         <section id="badcases-panel" hidden>
           <div class="page-head"><div><h1>缺陷报告</h1><p>按维度和标签汇总低分与关键缺陷。</p></div><button class="outline" id="download-report">下载 Markdown ↓</button></div>
           <div id="badcases"></div>
+        </section>
+        <section id="alignment-panel" hidden>
+          <div class="page-head">
+            <div><h1>人评对照</h1><p id="alignment-status" role="status"></p></div>
+            <button class="outline compact" id="refresh-alignment">刷新结果</button>
+          </div>
+          <div id="alignment-results"></div>
         </section>
         <section id="compare-panel" hidden>
           <div class="page-head"><div><h1>版本对比</h1><p>在相同用例、裁判版本和输入协议下核对分差。</p></div><button class="outline" id="download-comparison" hidden>下载 Markdown ↓</button></div>

@@ -117,11 +117,13 @@ def benchmark_run(args):
 def gui_run(args):
     from .gui import serve
 
-    serve(args.storage, args.port, evaluate, launch=not args.no_browser)
+    serve(args.storage, args.port, evaluate, launch=not args.no_browser, benchmark_db=args.benchmark_db)
     return 0
 
 
 def main():
+    from .alignment import add_cli
+
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     live = commands.add_parser("evaluate", help="用所选模型评测已有视频")
@@ -179,8 +181,10 @@ def main():
     gui.add_argument("--port", type=int, default=8765)
     gui.add_argument("--storage", type=Path, default=Path("runs/workspace"))
     gui.add_argument("--no-browser", action="store_true")
+    gui.add_argument("--benchmark-db", type=Path, help="用于人评对照的 Benchmark 数据库")
     gui.set_defaults(handler=gui_run)
 
+    add_cli(commands)
     args = parser.parse_args()
     try:
         return args.handler(args)

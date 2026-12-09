@@ -17,6 +17,10 @@ DIMENSIONS = {
     "multiple_objects": "多物体生成",
     "multiview_consistency": "多视角一致性",
 }
+REVIEW_DIMENSIONS = {
+    **DIMENSIONS, "instruction": "指令遵循", "identity": "主体一致", "motion": "运动质量",
+    "physics": "物理合理性", "aesthetics": "画面美学", "av_sync": "音画同步",
+}
 CHECKS = ("must_include", "must_avoid")
 
 
@@ -150,4 +154,13 @@ def database(path, *, write=False):
         db.execute("PRAGMA foreign_keys = ON")
         db.executescript(SCHEMA)
         db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+        yield db
+
+
+@contextmanager
+def read_database(path):
+    """Read an existing database without creating or migrating it."""
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db, db:
+        db.row_factory = sqlite3.Row
+        db.execute("BEGIN")
         yield db

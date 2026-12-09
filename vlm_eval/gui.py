@@ -12,7 +12,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlsplit
 
+from benchmark.common import DEFAULT_DB
+
 from .benchmark import CASE, VERSIONS, MeasuredJudge
+from .benchmark_link import clip_hash, comparison
 from .cases import (CATEGORIES, CHECKLIST_VERSION, RUBRIC, RUBRIC_VERSION, generate_cases,
                     validate_cases, validate_category, write_json)
 from .codex_animation import CodexAnimationGenerator
@@ -62,11 +65,12 @@ def evaluation_judge(data, connections):
 
 
 class Workspace:
-    def __init__(self, root, evaluate):
+    def __init__(self, root, evaluate, benchmark_db=None):
         self.root = root.resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.connections = Connections(self.root)
         self.evaluate = evaluate
+        self.benchmark_db = (benchmark_db or DEFAULT_DB).resolve()
         self.staged = {}
         self.active = {}
         self.lock = threading.Lock()
@@ -81,6 +85,25 @@ class Workspace:
     def load_result(self, ident):
         with self.lock:
             return load_run(self.result_path(ident))
+
+    def benchmark_comparison(self, ident):
+        cases = []
+        for row in self.load_result(ident)["rows"]:
+            case = row["case"]
+            try:
+                video = self.clip_path(row)
+            except FileNotFoundError:
+                continue
+            digest = clip_hash(video)
+            saved = row.get("video_sha256")
+            scores = {dim: item["score"] for dim, item in row.get("scores", {}).items()}
+            with self.lock:
+                human = load_review(review_path(self.root, case, video, digest))
+            cases.append({"case_id": case["case_id"], "prompt": case["prompt"], "sha256": digest,
+                          "machine": scores if saved in (None, digest) else {},
+                          "video_changed": saved not in (None, digest),
+                          "human": human["scores"]})
+        return comparison(self.benchmark_db, cases)
 
     def clip_path(self, row):
         video = Path(row["video"]).resolve()
@@ -413,9 +436,11 @@ class Handler(BaseHTTPRequestHandler):
             review = re.fullmatch(REVIEW_ROUTE, path)
             if review and review[2] == "human-review":
                 return self.send_json(space.human_review(review[1], review[3]))
-            match = re.fullmatch(f"/api/runs/({RUN_ID})(?:/(report|video/{MEDIA_ID}))?", path)
+            match = re.fullmatch(f"/api/runs/({RUN_ID})(?:/(report|benchmark|video/{MEDIA_ID}))?", path)
             if match:
                 ident, action = match.groups()
+                if action == "benchmark":
+                    return self.send_json(space.benchmark_comparison(ident))
                 run = space.load_result(ident)
                 if action == "report":
                     def human_checks(row):
@@ -530,8 +555,8 @@ class Handler(BaseHTTPRequestHandler):
                         (("Accept-Ranges", "bytes"), ("Content-Range", f"bytes {start}-{end}/{size}")))
 
 
-def serve(root, port, evaluate, launch=True):
-    with WorkspaceServer(port, Workspace(root, evaluate)) as server:
+def serve(root, port, evaluate, launch=True, benchmark_db=None):
+    with WorkspaceServer(port, Workspace(root, evaluate, benchmark_db)) as server:
         url = f"http://{server.host}"
         print(f"VLM 工作台 → {url}", flush=True)
         if launch:

@@ -5,10 +5,11 @@ const state = { history: [], jobs: [], dimensions: {}, run: null, runId: "", row
                 view: "overview", model: null, cases: [], watched: "", returnToRun: false,
                 connections: [], activeConnection: "", canRemember: false, catalogRevision: 0,
                 categories: {}, caseSource: "built-in" };
-const pages = { overview: "评测概览", badcases: "缺陷报告", compare: "版本对比" };
+const pages = { overview: "评测概览", badcases: "缺陷报告", compare: "版本对比", alignment: "人评对照" };
 const verdictLabels = { pass: "通过", partial: "部分通过", fail: "不通过", review: "待确认" };
 const requestedRun = new URLSearchParams(location.search).get("run");
 let renderedJobs = "";
+let alignmentRequest = 0;
 const profiles = {
   "chat-frames": ["https://api.openai.com/v1", "发送带时间戳的截图。音画同步项保留待复审。"],
   "chat-video": ["https://dashscope.aliyuncs.com/compatible-mode/v1", "接口须支持 video_url 和 Base64 视频。"],
@@ -61,6 +62,7 @@ function setView(view) {
     button.setAttribute("aria-current", active ? "page" : "false");
   });
   if (view === "badcases") showBadcases();
+  if (view === "alignment") showAlignment();
 }
 
 function displayName(name) {
@@ -73,7 +75,9 @@ function renderHistory() {
     const name = run.review_of ? "复判 · " + run.judge : displayName(run.label);
     const button = el("button", name, run.id === state.runId ? "selected" : "");
     button.title = run.judge;
-    button.addEventListener("click", () => loadRun(run.id).then(() => setView("overview")).catch((e) => notice(e.message)));
+    button.addEventListener("click", () => loadRun(run.id)
+      .then(() => setView(state.view === "alignment" ? "alignment" : "overview"))
+      .catch((e) => notice(e.message)));
     return button;
   });
   if (!items.length) items.push(el("span", "暂无评测记录", "history-empty"));
@@ -490,6 +494,51 @@ function reviewPanel(runId, run, row, video) {
   return panel;
 }
 
+async function showAlignment() {
+  const request = ++alignmentRequest;
+  const status = $("alignment-status");
+  const results = $("alignment-results");
+  results.replaceChildren();
+  if (!state.runId) {
+    status.textContent = "请选择一条评测记录。";
+    return;
+  }
+  status.textContent = "正在按视频与提示词匹配 Benchmark 记录…";
+  try {
+    const data = await api("/api/runs/" + state.runId + "/benchmark");
+    if (request !== alignmentRequest) return;
+    status.textContent = data.database_available
+      ? `已匹配 ${data.matched} / ${data.cases.length} 条成片。主站评分与单条人评为 1–5 分，Benchmark 机器分和成对偏好为 0–1。`
+      : "还没有配置可读取的 Benchmark 数据库。";
+    for (const item of data.cases) {
+      const card = el("article", null, "alignment-card");
+      card.append(el("h2", item.case_id));
+      if (item.video_changed) card.append(el("p", "视频内容已变更，历史机器分已隐藏。", "field-note"));
+      const primary = Object.entries(state.dimensions).map(([id, name]) => {
+        const machine = item.machine[id];
+        const human = item.human[id];
+        return machine != null || human != null ? `${name} ${machine ?? "—"} / ${human ?? "—"}` : null;
+      }).filter(Boolean);
+      card.append(el("p", primary.length ? "主站机器分 / 人评分 · " + primary.join(" · ") : "主站暂无可显示的分数。",
+                     "field-note"));
+      if (!item.benchmark.length) card.append(el("p", "Benchmark 暂无同一成片和提示词的记录。", "field-note"));
+      for (const match of item.benchmark) {
+        const group = el("section", null, "alignment-match");
+        const machine = match.scores.filter((score) => score.score != null)
+          .map((score) => score.dimension + " " + score.score).join(" · ");
+        group.append(el("h3", match.model + " · " + match.dimension),
+          el("p", machine ? "机器分 · " + machine : "机器分待复审或未运行。", "field-note"),
+          el("p", `单条人评 ${match.single.mean ?? "—"}（${match.single.n} 条） · 成对偏好 ${match.pair.mean ?? "—"}（${match.pair.n} 票）`,
+             "field-note"));
+        card.append(group);
+      }
+      results.append(card);
+    }
+  } catch (error) {
+    if (request === alignmentRequest) status.textContent = error.message;
+  }
+}
+
 function showBadcases() {
   const groups = new Map();
   $("download-report").disabled = !state.run;
@@ -806,6 +855,7 @@ async function loadDemo() {
 }
 
 document.querySelectorAll("[data-view]").forEach((item) => item.addEventListener("click", () => setView(item.dataset.view)));
+$("refresh-alignment").addEventListener("click", showAlignment);
 document.querySelectorAll("[data-close]").forEach((item) => item.addEventListener("click", () => $(item.dataset.close).close()));
 $("case-filter").addEventListener("change", showRows);
 $("load-demo").addEventListener("click", loadDemo);
