@@ -13,6 +13,8 @@ from .activity import configure_logging
 from .common import DEFAULT_DB, DIMENSIONS, REVIEW_DIMENSIONS, ROOT, RUN_SPLIT, SPLITS, dump, read_database
 
 LABELS = {"overall": "整体", **REVIEW_DIMENSIONS}
+DIMENSION_FAMILIES = {key: {"text_alignment": "文本", "motion_smoothness": "运动"}.get(key, "多模态")
+                      for key in DIMENSIONS}
 LOG = logging.getLogger("video_eval.benchmark.report")
 
 
@@ -78,7 +80,7 @@ def costs(videos):
                   "recorded": len(known), "videos": len(videos)} for key, values in fields.items()}
 
 
-def report_data(db, split=None):
+def report_data(db, split="public"):
     groups = {}
     videos = {}
     runs = defaultdict(list)
@@ -96,8 +98,12 @@ def report_data(db, split=None):
             "distribution": {str(n): 0 for n in range(1, 6)}, "reviews": {"pair": 0, "single": 0, "skip": 0},
             "points": [], "correlations": [], "needs_review": [], "methods": {}, "warnings": []})
         registered = runs[run["id"]]
+        prompts = {video["prompt_id"]: video["dimension"] for video in registered}
         group["models"].append({"model": run["model"], "harness": config["harness"], "videos": len(registered),
-                                "prompts": sorted({v["prompt_id"] for v in registered}), "costs": costs(registered)})
+                                "prompts": sorted(prompts), "costs": costs(registered),
+                                "dimensions": dict(Counter(prompts.values())),
+                                "families": dict(Counter(DIMENSION_FAMILIES.get(dim, "工作台")
+                                                         for dim in prompts.values()))})
 
     human = defaultdict(list)
     for row in review_rows(db, split):
@@ -182,7 +188,8 @@ def report_data(db, split=None):
         warnings.append("参数未对齐，各口径独立出榜和计算相关系数，禁止跨榜直接比较 ELO 或机器分。")
     if any(row["status"] == "未知" for row in alignment):
         warnings.append("存在未填写的思考预算参数，无法确认口径一致。")
-    return {"dimensions": LABELS, "groups": list(groups.values()), "alignment": alignment, "warnings": warnings}
+    return {"split": split, "dimensions": LABELS, "groups": list(groups.values()),
+            "alignment": alignment, "warnings": warnings}
 
 
 def cell(value):
@@ -196,7 +203,8 @@ def table(lines, header, rows):
 
 
 def markdown(data):
-    lines = ["# 视频生成 Benchmark 报告", ""]
+    scope = {"public": "公开集", "private": "保留集"}.get(data.get("split"), "全部题集")
+    lines = [f"# 视频生成 Benchmark 报告 · {scope}", ""]
     for warning in data["warnings"]:
         lines.extend([f"> **{warning}**", ""])
     if not data["groups"]:
@@ -229,6 +237,12 @@ def markdown(data):
         table(lines, ("模型", "视频数", "题数", "成本字段", "合计", "已记录视频数"),
               [(model["model"], model["videos"], len(model["prompts"]), key, dump(value["total"]), value["recorded"])
                for model in group["models"] for key, value in model["costs"].items()])
+        table(lines, ("模型", "文本题数", "运动题数", "多模态题数", "工作台题数"),
+              [(model["model"], *(model["families"].get(family, 0)
+                                  for family in ("文本", "运动", "多模态", "工作台")))
+               for model in group["models"]])
+        table(lines, ("模型", "维度", "独立题数"), [(model["model"], LABELS[dim], count)
+              for model in group["models"] for dim, count in sorted(model["dimensions"].items())])
         table(lines, ("维度", "机器口径", "有分样本"), [(LABELS[dim], method, count)
               for dim, methods in group["methods"].items() for method, count in methods.items()] or [("—",) * 3])
     lines.extend(["## 参数对齐检查表", ""])
@@ -241,9 +255,11 @@ def markdown(data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, default=DEFAULT_DB)
-    parser.add_argument("--output", type=Path, default=ROOT / "runs" / "report.md")
+    parser.add_argument("--output", type=Path)
     parser.add_argument("--split", choices=SPLITS, default="public")
     args = parser.parse_args()
+    if args.output is None:
+        args.output = ROOT / "runs" / ("report-private.md" if args.split == "private" else "report.md")
     configure_logging()
     started = time.perf_counter()
     LOG.info("start split=%s", args.split)

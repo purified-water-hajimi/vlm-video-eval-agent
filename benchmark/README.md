@@ -56,7 +56,7 @@ python -m benchmark.judge_export --video clip.mp4 --prompt-id 81 --config local-
 python -m benchmark.score --video clip.mp4 --prompt-id 81 --config local-config.json --judge-json judge.json
 ```
 
-`--response-json` 重放原始 Gemini 响应。在线调用改传 `--online`，并在本机环境设置 `GEMINI_API_KEY`。提交视频前需允许素材外发。证据不充分时保留 `null`，由人工复审。
+`--response-json` 重放原始 Gemini 响应。在线调用改传 `--online`，并在本机环境设置 `GEMINI_API_KEY`。提交视频前需允许素材外发。裁判桥沿用 `vlm_eval` 的 MP4 输入上限 60 秒、12 MiB，Benchmark 像素打分可处理 120 秒。证据不充分时保留 `null`，由人工复审。
 
 ### 外部客观指标
 
@@ -71,6 +71,8 @@ python -m benchmark.score --video clip.mp4 --prompt-id 81 --config local-config.
 本仓库验证三种数据契约和得分转换，推理与权重由本地 runner 提供。日志写入项目根的 `runs/bench.log`，评分结果 JSON 仍从标准输出读取。
 
 60 秒以上的样片沿用连续的抽帧时间轴，FFmpeg 解码最多使用 8 个线程。环境已有 NumPy 时，灰度、帧差和颜色覆盖按固定帧数分批计算，缺少 NumPy 时使用原来的 Python 计算。报告小字区分别显示解码和评分耗时。
+
+在仓库根目录运行 `python bench_checklist.py` 可验证八条验收项。脚本用临时样片、模拟裁判响应和临时数据库跑离线检查，盲评项依赖 FastAPI 的 TestClient 和 httpx。每条会列出通过或不通过及依据，有失败时退出码为 1。
 
 ## 用主站结果做真人对齐实验
 
