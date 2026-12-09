@@ -3,3 +3,4 @@ __pycache__/
 .env
 .env.*
 runs/
+/benchmark/_verify_result.json
