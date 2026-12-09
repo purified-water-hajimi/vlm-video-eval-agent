@@ -310,6 +310,8 @@ class WorkspaceServer(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, port, workspace):
+        self.assets = {route: ((WEB / name).read_bytes(), f"{mime}; charset=utf-8")
+                       for route, (name, mime) in ASSETS.items()}
         super().__init__(("127.0.0.1", port), Handler)
         self.workspace = workspace
         self.host = f"127.0.0.1:{self.server_port}"
@@ -383,9 +385,8 @@ class Handler(BaseHTTPRequestHandler):
             space = self.server.workspace
             if mutation:
                 return self.mutate(path, space)
-            if path in ASSETS:
-                name, mime = ASSETS[path]
-                return self.send_bytes((WEB / name).read_bytes(), f"{mime}; charset=utf-8")
+            if path in self.server.assets:
+                return self.send_bytes(*self.server.assets[path])
             if path == "/api/state":
                 return self.send_json(space.list())
             if path == "/api/discover":

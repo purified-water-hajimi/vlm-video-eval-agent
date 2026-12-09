@@ -150,6 +150,15 @@ class ProviderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "不带凭据"):
             make_judge("chat-frames", MODEL, "test-key", base_url="https://user:secret@example.test/v1")
 
+    def test_workbench_assets_match_the_server_at_startup(self):
+        with TemporaryDirectory(prefix="vlm-assets-test-") as folder:
+            files = Path(folder)
+            for name in ("index.html", "main.css", "app.js"):
+                (files / name).write_bytes(b"startup content")
+            with patch("vlm_eval.gui.WEB", files), WorkspaceServer(0, None) as workspace:
+                (files / "app.js").write_bytes(b"later version")
+                self.assertEqual(workspace.assets["/app.js"], (b"startup content", "text/javascript; charset=utf-8"))
+
     def test_sessions_keep_profiles_but_drop_unremembered_keys(self):
         with TemporaryDirectory(prefix="vlm-profiles-test-") as folder:
             root = Path(folder)
