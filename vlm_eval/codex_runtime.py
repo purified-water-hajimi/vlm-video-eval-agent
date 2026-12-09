@@ -2,6 +2,7 @@
 
 import base64
 import json
+import os
 import queue
 import re
 import shutil
@@ -9,12 +10,14 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.request
 from pathlib import Path
 
 from .judge import JudgeError
 
 MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 CONFIG_FLAGS = ("--ignore-user-config", "--ignore-rules")
+EXEC_TIMEOUT = 150
 
 
 def installed_codex():
@@ -119,6 +122,20 @@ def codex_catalog():
     return {"status": "ready", "models": models}
 
 
+def codex_exec_environment():
+    registry_proxies = getattr(urllib.request, "getproxies_registry", None)
+    if registry_proxies is None:
+        return None
+    explicit = urllib.request.getproxies_environment()
+    if any(explicit.get(scheme) for scheme in ("http", "https", "all")):
+        return None
+    # On Windows the Responses WebSocket may need an explicit proxy environment.
+    proxies = registry_proxies()
+    overrides = {scheme.upper() + "_PROXY": proxies[scheme]
+                 for scheme in ("http", "https") if proxies.get(scheme)}
+    return {**os.environ, **overrides} if overrides else None
+
+
 def run_codex(command, model, content, *, output_schema=None):
     if not isinstance(model, str) or not MODEL_ID.fullmatch(model):
         raise JudgeError("Codex CLI 模型 ID 无效")
@@ -160,13 +177,13 @@ def run_codex(command, model, content, *, output_schema=None):
         try:
             result = subprocess.run([*args, "--", "-"], cwd=root, input=prompt.encode("utf-8"),
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                    timeout=150, check=False)
+                                    env=codex_exec_environment(), timeout=EXEC_TIMEOUT, check=False)
             if result.returncode != 0 or not output.is_file():
                 raise JudgeError("Codex CLI 未完成请求，请检查账户权限、模型和网络")
             if output.stat().st_size > 2 * 1024 * 1024:
                 raise JudgeError("Codex CLI 返回内容过大")
             return output.read_text(encoding="utf-8")
         except subprocess.TimeoutExpired as exc:
-            raise JudgeError("Codex CLI 响应超时") from exc
+            raise JudgeError(f"Codex CLI 响应超时（等待 {EXEC_TIMEOUT} 秒）") from exc
         except OSError as exc:
             raise JudgeError("无法执行本机 Codex CLI") from exc

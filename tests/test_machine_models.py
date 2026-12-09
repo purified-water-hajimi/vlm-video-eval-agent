@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from vlm_eval.codex_runtime import image_models, run_codex
+from vlm_eval.codex_runtime import codex_exec_environment, image_models, run_codex
 from vlm_eval.connections import Connections
 from vlm_eval.machine_models import downloaded_models, scan_machine
 
@@ -63,10 +63,21 @@ class MachineModelTests(unittest.TestCase):
             self.assertEqual(args[-2:], ["--", "-"])
             self.assertEqual(Path(args[args.index("--image") + 1]).read_bytes(), raw)
             self.assertIn("question".encode(), kwargs["input"])
+            self.assertEqual(kwargs["env"]["HTTPS_PROXY"], "http://127.0.0.1:7897")
+            self.assertEqual(kwargs["env"]["NO_PROXY"], "localhost")
             Path(args[args.index("--output-last-message") + 1]).write_text("answer", encoding="utf-8")
             return subprocess.CompletedProcess(args, 0)
 
         parts = [{"type": "text", "text": "question"}, {"type": "image_url", "image_url": {
             "url": "data:image/png;base64," + base64.b64encode(raw).decode("ascii")}}]
-        with patch("vlm_eval.codex_runtime.subprocess.run", side_effect=run):
+        with patch("vlm_eval.codex_runtime.subprocess.run", side_effect=run), \
+                patch("urllib.request.getproxies_registry", create=True,
+                      return_value={"https": "http://127.0.0.1:7897"}), \
+                patch.dict(os.environ, {"NO_PROXY": "localhost"}, clear=True):
             self.assertEqual(run_codex("codex.exe", "gpt-image-ready", parts), "answer")
+
+    def test_cli_respects_explicit_proxy_over_windows_settings(self):
+        with patch("urllib.request.getproxies_registry", create=True) as registry, \
+                patch.dict(os.environ, {"https_proxy": "http://proxy.example.test:8080"}, clear=True):
+            self.assertIsNone(codex_exec_environment())
+            registry.assert_not_called()
