@@ -121,6 +121,9 @@ function itemFlag(row) {
   if (row.status === "error") return ["处理失败", "error"];
   if (row.status === "ready") return ["已生成 MP4", "ready"];
   const values = Object.values(row.scores);
+  if (state.run?.question_settings && values.some((item) => item.checks?.some((check) => check.verdict === "fail"))) {
+    return ["确认缺陷", "bad"];
+  }
   if (values.some((item) => item.score != null && item.score <= 2)) return ["低分缺陷", "bad"];
   if (values.some((item) => item.critical_failure)) return ["关键失败", "bad"];
   if (values.some((item) => item.status === "review")) return ["待复审", "review"];
@@ -225,7 +228,9 @@ function showDetail() {
   }
   const prompt = el("details");
   prompt.append(el("summary", "生成提示词"), el("p", row.case.prompt || ""));
+  prompt.append(el("p", row.case.check || ""));
   details.append(prompt);
+  if (row.recheck?.protocol) details.append(questionTrace(row.recheck, showSpan));
   for (const [key, item] of Object.entries(row.scores || {})) {
     const entry = el("details");
     entry.open = key === row.case.focus;
@@ -259,6 +264,34 @@ function showDetail() {
   panel.append(details);
 }
 
+function questionTrace(trace, showSpan) {
+  const details = el("details");
+  const stages = { initial: "首判", second: "第二轮", third: "第三轮", describe: "描述观察", text_judge: "文本判定" };
+  const answers = { pass: "是", fail: "否", review: "证据不足" };
+  details.append(el("summary", "抽帧与问答记录"));
+  for (const step of trace.rounds) {
+    const model = step.actual_model || step.model;
+    const frames = step.sampling?.frames || [];
+    const sampling = frames.length ? frames.length + " 张截图" :
+      step.sampling?.mode === "native_video" ? "原生视频" : "";
+    details.append(el("p", [stages[step.stage], model, sampling, step.error].filter(Boolean).join(" · ")));
+    for (const frame of frames.filter((item) => item.kind === "变化点")) {
+      details.append(showSpan({ start_s: frame.s, observation: "重点采样 · 画面变化" }));
+    }
+  }
+  for (const [key, votes] of Object.entries(trace.questions)) {
+    if (votes.length > 1) {
+      details.append(el("p", key + " · " + votes.map((vote) => answers[vote.verdict]).join(" / ")));
+      for (const vote of votes) {
+        details.append(...vote.evidence.map(showSpan));
+      }
+    }
+  }
+  if (trace.description_error) details.append(el("p", "观察描述失败 · " + trace.description_error));
+  for (const span of trace.description) details.append(showSpan(span));
+  return details;
+}
+
 function reviewSelect(values, placeholder) {
   const select = el("select");
   select.append(new Option(placeholder, ""), ...Object.entries(values)
@@ -289,8 +322,13 @@ function humanReviewForm(url, row, video) {
   const checks = el("details", null, "human-checks");
   checks.append(el("summary", "逐条标注专项判据"));
   const checkSelects = {};
-  for (const rule of row.case.criteria || []) {
+  const rules = new Map((row.case.criteria || []).map((rule) => [rule.id, rule]));
+  for (const item of Object.values(row.scores || {})) {
+    for (const rule of item.checks || []) rules.set(rule.id, rule);
+  }
+  for (const rule of rules.values()) {
     const label = el("label", rule.check);
+    if (rule.verdict) label.append(el("small", "裁判 · " + verdictLabels[rule.verdict], "field-note"));
     const select = reviewSelect(verdictLabels, "未判定");
     checkSelects[rule.id] = select;
     label.append(select);
@@ -412,7 +450,15 @@ function showBadcases() {
     if (row.status !== "ok") continue;
     for (const [key, item] of Object.entries(row.scores)) {
       let findings = [];
-      if (item.score != null && item.score <= 2) {
+      if (state.run.question_settings && item.checks) {
+        const grouped = new Map();
+        for (const check of item.checks.filter((check) => check.verdict === "fail")) {
+          const previous = grouped.get(check.tag);
+          grouped.set(check.tag, { ...item, reason: previous ? previous.reason + "；" + check.reason : check.reason,
+            evidence: [...(previous?.evidence || []), ...check.evidence] });
+        }
+        findings = [...grouped];
+      } else if (item.score != null && item.score <= 2) {
         findings = (item.tags.length ? item.tags : ["unclassified"]).map((tag) => [tag, item]);
       } else if (item.critical_failure) {
         findings = item.checks.filter((check) => check.critical && check.verdict === "fail")
@@ -481,6 +527,16 @@ function setConnections(data) {
                profile.id)
   )));
   $("connection-select").value = active?.id || "";
+  for (const [id, placeholder] of [["question-reviewer", "沿用首判模型"],
+    ["question-interpreter", "由视觉裁判直接判断"]]) {
+    const select = $(id);
+    const old = select.value;
+    const options = state.connections.filter((profile) => !profile.key_required &&
+      (id !== "question-reviewer" || profile.id !== active?.id));
+    select.replaceChildren(new Option(placeholder, ""), ...options.map((profile) =>
+      new Option(profile.model + " · " + (profile.base_url ? new URL(profile.base_url).host : "Codex CLI"), profile.id)));
+    if (options.some((profile) => profile.id === old)) select.value = old;
+  }
 }
 
 function resetCatalog() {
@@ -632,6 +688,8 @@ function updateVideoOptions() {
   $("case-options").hidden = local;
   $("wan-options").hidden = $("wan-options").disabled = mode !== "wan";
   $("auto-score-option").hidden = upload;
+  $("question-options").hidden = local || (!upload && !autoScore);
+  $("question-models").hidden = !$("question-mode").checked;
   $("selected-model-label").textContent = local ? "月球邮局 · 卡通风" :
     (state.model && !state.model.key_required ? "裁判 · " + state.model.model : "尚未连接裁判模型");
   $("start-run").textContent = upload ? "开始评分" : autoScore ? "生成 MP4 并评分" : "生成 MP4";
@@ -777,6 +835,7 @@ $("video-source").addEventListener("change", async () => {
   }
 });
 $("auto-score").addEventListener("change", updateVideoOptions);
+$("question-mode").addEventListener("change", updateVideoOptions);
 $("wan-case-list").addEventListener("change", updateVideoOptions);
 $("generate").addEventListener("click", async () => {
   const topic = $("topic").value.trim();
@@ -809,6 +868,10 @@ $("run-form").addEventListener("submit", async (event) => {
   $("generate").disabled = true;
   try {
     const category = $("run-category").value;
+    const questionPipeline = $("question-mode").checked ? {
+      reviewer: $("question-reviewer").value, interpreter: $("question-interpreter").value,
+      all_votes: $("question-all-votes").checked,
+    } : undefined;
     if (source === "upload") {
       const { id } = await api("/api/prepare", "POST", {
         cases: matched.map(([item]) => item), generator: $("generator").value, category,
@@ -817,14 +880,14 @@ $("run-form").addEventListener("submit", async (event) => {
         $("run-feedback").textContent = "正在上传 " + file.name + "…";
         await api("/api/upload/" + id + "/" + item.case_id, "PUT", file);
       }
-      await api("/api/start", "POST", { id, model: state.model });
+      await api("/api/start", "POST", { id, model: state.model, question_pipeline: questionPipeline });
       state.watched = id;
       notice("评测已开始…");
     } else {
       const videoSettings = source === "wan" ? { base_url: $("wan-url").value.trim(),
         api_key: $("wan-key").value.trim(), duration: Number($("wan-duration").value) } : undefined;
       const { id } = await api("/api/generate-videos", "POST", { source, cases, category,
-        video_settings: videoSettings, auto_score: autoScore, model: state.model });
+        video_settings: videoSettings, auto_score: autoScore, model: state.model, question_pipeline: questionPipeline });
       $("wan-key").value = "";
       state.watched = id;
       notice("正在生成 MP4…");

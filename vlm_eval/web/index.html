@@ -90,7 +90,7 @@
         <label id="catalog-option" hidden>端点返回的模型<select id="model-catalog"></select></label>
         <label>模型 ID<input id="model-id" maxlength="200" required spellcheck="false" placeholder="从列表选择，也可手填"></label>
         <label class="tick" id="audio-option" hidden><input id="send-audio" type="checkbox">模型支持音频理解</label>
-        <label class="tick"><input id="recheck" type="checkbox" checked>证据不足时增加一次复核</label>
+        <label class="tick"><input id="recheck" type="checkbox" checked>常规评分证据不足时增加一次复核</label>
         <p class="field-note" id="model-hint"></p>
         <p id="model-feedback" class="field-note" role="status" hidden></p>
         <div class="split-actions"><button type="button" class="outline" id="verify-model">验证视觉输入</button><button class="primary" id="save-model">保存并使用</button></div>
@@ -124,6 +124,14 @@
         </fieldset>
         <label class="upload" id="upload-option" hidden>选择 MP4 文件<input id="videos" type="file" accept=".mp4,video/mp4" multiple><small>文件名用 case_id.mp4，可只上传本次要评测的用例。</small></label>
         <label class="tick" id="auto-score-option"><input id="auto-score" type="checkbox" checked>生成后自动评分</label>
+        <fieldset id="question-options" class="stack" hidden><legend>评测方式</legend>
+          <label class="tick"><input id="question-mode" type="checkbox" checked>逐项问答与三轮核验</label>
+          <div class="stack" id="question-models">
+            <label class="tick"><input id="question-all-votes" type="checkbox">所有判据都跑三轮，包括首判通过项</label>
+            <label>分歧复核<select id="question-reviewer"><option value="">沿用首判模型</option></select></label>
+            <label>指令遵循的文本判定<select id="question-interpreter"><option value="">由视觉裁判直接判断</option></select></label>
+          </div>
+        </fieldset>
         <p id="run-feedback" class="field-note" role="status"></p>
         <button id="start-run" class="primary">生成 MP4 并评分</button>
       </form>
