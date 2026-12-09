@@ -45,6 +45,12 @@ VLM 容易依靠静态画面猜测时间顺序。运动与物理判据应引用�
 
 本地渲染依赖 `python -m pip install Pillow` 和 PATH 上的 `ffmpeg`、`ffprobe`。万相使用异步任务，每条用例单独提交并保存任务 ID，完成后将成片保存为 `runs/workspace/<评测ID>/videos/<case_id>.mp4`。生成会按万相的服务规则计费。北京账号可用默认域名，其他区域请填写该 API Key 对应的服务域名。 [万相文生视频 API](https://help.aliyun.com/en/model-studio/legacy-wan-text-to-video-api-reference) · [ComfyUI 万相节点](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_api_nodes/nodes_wan.py)
 
+### 在网页上调用 Codex 生成动画
+
+在「新建评测 → 视频来源」选「Codex CLI · 本地生成动画」，勾选用例后点击「生成 MP4」或「生成 MP4 并评分」。工作台复用已登录的本机 Codex CLI，生成模型 ID 留空时读取账户目录。生成由 Codex 编写二维动画场景与时间线，工作台用 Pillow 和 FFmpeg 渲染图形及短提示音，适合有明确动作顺序的简洁 2D 用例。此入口使用本机 CLI，无需生成接口 URL 或生成 API Key。
+
+「测试用例」里的「生成用例」调用已连接的模型出题，输出提示词与验收条件。成片由底部的生成按钮按所选视频来源创建。 [Codex 非交互模式](https://learn.chatgpt.com/docs/non-interactive-mode)
+
 ### 自动调用自己的视频模型
 
 在「新建评测 → 视频来源」选「自己的模型 · 自动生成视频」。填写生成器的模型 ID、完整生成接口 URL 和可选 API Key，勾选用例后运行。工作台负责提交、轮询、下载、校验和落盘，勾选「生成后自动评分」会继续调用已连接的裁判。已生成的文件保留在评测记录中。

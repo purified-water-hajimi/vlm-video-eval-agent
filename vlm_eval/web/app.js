@@ -713,6 +713,7 @@ function updateVideoOptions() {
   $("case-options").hidden = local;
   $("wan-options").hidden = $("wan-options").disabled = mode !== "wan";
   $("custom-video-options").hidden = $("custom-video-options").disabled = !custom;
+  $("codex-animation-options").hidden = mode !== "codex-animation";
   $("generation-cases").hidden = local || upload;
   $("auto-score-option").hidden = upload;
   $("question-options").hidden = local || (!upload && !autoScore);
@@ -884,15 +885,15 @@ $("run-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const source = $("video-source").value;
   const autoScore = $("auto-score").checked;
-  const external = source === "wan" || source === "custom";
-  const cases = external ? selectedGenerationCases() : [];
+  const autoGenerate = source !== "upload" && source !== "local";
+  const cases = autoGenerate ? selectedGenerationCases() : [];
   const matched = source === "upload" ? matchedFiles() : [];
-  if (external && !cases.length) { $("run-feedback").textContent = "请选择至少一条用例。"; return; }
+  if (autoGenerate && !cases.length) { $("run-feedback").textContent = "请选择至少一条用例。"; return; }
   if (source === "upload" && !matched.length) {
     $("run-feedback").textContent = "请上传至少一个文件名与用例匹配的 MP4。";
     return;
   }
-  if ((source === "upload" || (external && autoScore)) && needJudge()) return;
+  if ((source === "upload" || (autoGenerate && autoScore)) && needJudge()) return;
   $("start-run").disabled = true;
   $("generate").disabled = true;
   try {
@@ -922,6 +923,7 @@ $("run-form").addEventListener("submit", async (event) => {
           download_origin: $("custom-download-origin").value.trim() };
       }
       const { id } = await api("/api/generate-videos", "POST", { source, cases, category, generator: $("generator").value,
+        animation_model: $("codex-animation-model").value.trim(),
         video_settings: videoSettings, auto_score: autoScore, model: state.model, question_pipeline: questionPipeline });
       $("wan-key").value = "";
       $("custom-video-key").value = "";

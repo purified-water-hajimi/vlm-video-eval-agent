@@ -104,6 +104,7 @@
       <form id="run-form" class="stack">
         <label>视频来源<select id="video-source">
           <option value="local">本地生成章鱼样片</option>
+          <option value="codex-animation">Codex CLI · 本地生成动画</option>
           <option value="wan">万相 · 按用例生成视频</option>
           <option value="custom">自己的模型 · 自动生成视频</option>
           <option value="upload">上传已有 MP4</option>
@@ -112,7 +113,7 @@
         <label id="generator-version" hidden>生成器 / 版本<input id="generator" placeholder="例如 generator-v2" maxlength="120"></label>
         <label id="category-option" hidden>画风分类<select id="run-category"><option value="general">通用</option></select></label>
         <fieldset id="case-options" hidden><legend>测试用例</legend>
-          <div class="split"><input id="topic" maxlength="1500" placeholder="输入主题，让模型生成用例" aria-label="用例主题"><input id="case-count" aria-label="生成数量" title="生成数量" type="number" min="1" max="12" value="6"><button type="button" class="outline compact" id="generate">模型生成</button></div>
+          <div class="split"><input id="topic" maxlength="1500" placeholder="输入主题，让模型生成用例" aria-label="用例主题"><input id="case-count" aria-label="生成用例数量" title="生成用例数量" type="number" min="1" max="12" value="6"><button type="button" class="outline compact" id="generate">生成用例</button></div>
           <div class="case-actions"><button type="button" id="default-cases" class="text-button">使用内置用例</button><label class="text-button import-label">导入 JSON<input type="file" id="import-cases" accept=".json,application/json"></label><button type="button" id="download-cases" class="text-button">下载用例 ↓</button></div>
           <details><summary id="cases-label">加载用例中</summary><div id="case-preview"></div></details>
         </fieldset>
@@ -126,6 +127,10 @@
           <label>生成 API Key（可选）<input id="custom-video-key" type="password" autocomplete="new-password"></label>
           <label>跨域下载来源（可选）<input id="custom-download-origin" type="url" maxlength="250" placeholder="https://media.example.com" spellcheck="false"></label>
           <p class="field-note">接口接收模型 ID 和提示词，可返回 MP4、视频 URL 或异步任务地址。</p>
+        </fieldset>
+        <fieldset id="codex-animation-options" class="stack" hidden><legend>Codex 动画</legend>
+          <label>生成模型 ID<input id="codex-animation-model" maxlength="128" placeholder="留空使用 Codex 账户默认模型" spellcheck="false"></label>
+          <p class="field-note">复用本机 Codex 登录。按用例生成简洁的二维动画，渲染为 MP4。</p>
         </fieldset>
         <fieldset id="generation-cases" hidden><legend>选择要生成的用例</legend>
           <p class="field-note" id="generation-count"></p>
