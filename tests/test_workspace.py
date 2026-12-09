@@ -194,6 +194,43 @@ class ProviderTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
 class WorkspaceTests(unittest.TestCase):
+    def test_progress_switches_from_generation_to_evaluation(self):
+        rendering, scoring = threading.Event(), threading.Event()
+        finish_render, finish_score = threading.Event(), threading.Event()
+
+        def render_for_test(path):
+            rendering.set()
+            finish_render.wait(10)
+            return {}
+
+        def score_for_test(cases, videos, judge, generator, progress):
+            scoring.set()
+            finish_score.wait(10)
+            progress(1, 1)
+            return {"judge": judge.name, "generator": generator, "rows": []}
+
+        with TemporaryDirectory() as folder, patch("vlm_eval.gui.render_local", render_for_test):
+            workbench = Workspace(Path(folder), score_for_test)
+            ident = workbench.generate_videos({"source": "local", "auto_score": True})
+            try:
+                self.assertTrue(rendering.wait(5))
+                job, = workbench.list()["jobs"]
+                self.assertEqual((job["id"], job["stage"], job["case_id"], job["done"], job["total"]),
+                                 (ident, "generating", "moon-post-octopus", 0, 1))
+                finish_render.set()
+                self.assertTrue(scoring.wait(5))
+                job, = workbench.list()["jobs"]
+                self.assertEqual((job["stage"], job["case_id"], job["done"], job["total"]),
+                                 ("evaluating", "moon-post-octopus", 0, 1))
+            finally:
+                finish_render.set()
+                finish_score.set()
+                for _ in range(100):
+                    if not any(job["status"] == "running" for job in workbench.list()["jobs"]):
+                        break
+                    time.sleep(.02)
+            self.assertEqual(workbench.list()["jobs"], [])
+
     def test_custom_generator_collects_mp4_and_scores_without_upload(self):
         with TemporaryDirectory(prefix="custom-video-test-") as folder:
             fixture = Path(folder) / "fixture.mp4"

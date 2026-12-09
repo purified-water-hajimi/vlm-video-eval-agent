@@ -28,6 +28,11 @@
       </header>
       <div class="content">
         <div id="notice" class="notice" role="status" hidden></div>
+        <section id="job-panel" class="job-panel" aria-labelledby="job-heading" hidden>
+          <h2 id="job-heading">任务进度</h2>
+          <p id="job-connection" role="status" hidden>连接工作台失败，正在重试。任务进度暂未更新。</p>
+          <div id="job-list" class="job-list" aria-live="polite"></div>
+        </section>
         <div id="overview-panel">
           <div class="page-head">
             <div><h1>视频评测</h1><p id="run-caption">运行评测，检查用例、分数与时间戳证据。</p></div>

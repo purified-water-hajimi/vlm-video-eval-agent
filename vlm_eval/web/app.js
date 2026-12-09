@@ -8,6 +8,7 @@ const state = { history: [], jobs: [], dimensions: {}, run: null, runId: "", row
 const pages = { overview: "评测概览", badcases: "缺陷报告", compare: "版本对比" };
 const verdictLabels = { pass: "通过", partial: "部分通过", fail: "不通过", review: "待确认" };
 const requestedRun = new URLSearchParams(location.search).get("run");
+let renderedJobs = "";
 const profiles = {
   "chat-frames": ["https://api.openai.com/v1", "发送带时间戳的截图。音画同步项保留待复审。"],
   "chat-video": ["https://dashscope.aliyuncs.com/compatible-mode/v1", "接口须支持 video_url 和 Base64 视频。"],
@@ -91,30 +92,65 @@ function renderHistory() {
   }
 }
 
+function renderJobs(connected) {
+  const running = state.jobs.filter((job) => job.status === "running");
+  $("job-panel").hidden = connected && !running.length;
+  $("job-connection").hidden = connected;
+  const snapshot = JSON.stringify(running);
+  if (snapshot === renderedJobs) return;
+  renderedJobs = snapshot;
+  $("job-list").replaceChildren(...running.map((job) => {
+    const generating = job.stage === "generating" || job.phase?.startsWith("生成 MP4");
+    const evaluating = job.stage === "evaluating" || job.phase === "评测 MP4";
+    const stage = generating ? "正在生成" : evaluating ? "正在评测" : "正在运行";
+    const caseId = job.case_id || (generating ? job.phase?.split(" · ")[1] : "");
+    const row = el("div", null, "job-row");
+    const head = el("div", null, "job-head");
+    head.append(el("strong", stage));
+    if (job.total > 0) head.append(el("span", `已处理 ${job.done} / ${job.total} 条`, "job-count"));
+    const detail = el("p", [displayName(job.label), caseId].filter(Boolean).join(" · "), "job-meta");
+    const bar = el("progress", null, "job-bar");
+    bar.setAttribute("aria-label", stage + " · " + detail.textContent);
+    if (job.total > 0) {
+      bar.max = job.total;
+      bar.value = job.done;
+    }
+    row.append(head, detail, bar);
+    return row;
+  }));
+}
+
 async function refresh() {
-  const next = await api("/api/state");
+  let next;
+  try {
+    next = await api("/api/state");
+  } catch {
+    renderJobs(false);
+    return false;
+  }
   Object.assign(state, next);
+  renderJobs(true);
   if ($("run-category").options.length === 1 && Object.keys(state.categories).length > 1) {
     $("run-category").replaceChildren(...Object.entries(state.categories).map(([id, name]) =>
       new Option(name, id)));
   }
+  if (!state.runId && !state.watched && state.jobs.some((job) => job.id === requestedRun)) {
+    state.watched = requestedRun;
+  }
   const job = state.jobs.find((item) => item.id === state.watched);
-  if (job?.status === "running") {
-    notice((job.phase || "正在运行 " + displayName(job.label)) +
-      (job.total ? " · " + job.done + "/" + job.total : "…"));
-  } else if (job?.status === "error") {
-    notice("评测失败 · " + job.error);
+  if (job?.status === "error") {
+    notice("任务失败 · " + job.error);
     state.watched = "";
-  } else if (state.watched && state.history.some((run) => run.id === state.watched)) {
+  } else if (!job && state.watched && state.history.some((run) => run.id === state.watched)) {
     const finished = state.watched;
     state.watched = "";
     await loadRun(finished);
     setView("overview");
-    notice(state.run.evaluation_error ? "MP4 已保存。评分未启动 · " + state.run.evaluation_error : "");
   } else if (!state.runId && state.history.length) {
     await loadRun(state.history.find((item) => item.id === requestedRun)?.id || state.history[0].id);
   }
   renderHistory();
+  return true;
 }
 
 function itemFlag(row) {
@@ -150,6 +186,17 @@ async function loadRun(id) {
   const run = await api("/api/runs/" + id);
   state.run = run;
   state.runId = id;
+  const failed = run.rows.filter((row) => row.status === "error");
+  if (failed.length && failed.length === run.rows.length) {
+    const generatedNothing = run.generation_source && !run.rows.some((row) => row.video_ready);
+    const reasons = [...new Set(failed.map((row) => row.error).filter(Boolean))];
+    notice((generatedNothing ? "未生成 MP4" : "全部用例处理失败") +
+      (reasons.length === 1 ? " · " + reasons[0] : "。可在用例详情查看原因。"));
+  } else if (run.evaluation_error) {
+    notice("MP4 已保存。评测未完成 · " + run.evaluation_error);
+  } else {
+    notice("");
+  }
   state.row = (run.rows.find((row) => itemFlag(row)[1] === "bad") || run.rows[0])?.case.case_id || "";
   const styles = [...new Set(run.rows.map((row) => state.categories[row.case.category || "general"]))]
     .filter(Boolean).join(" / ");
@@ -436,7 +483,7 @@ function reviewPanel(runId, run, row, video) {
       const { id } = await api(base + "/model-review/" + caseId, "POST", { profile_id: select.value });
       state.watched = id;
       status.textContent = "已提交复判";
-      notice("模型复判已开始…");
+      await refresh();
     } catch (error) { status.textContent = error.message; }
     finally { start.disabled = select.disabled = false; }
   });
@@ -749,7 +796,7 @@ async function loadDemo() {
   try {
     const result = await api("/api/demo", "POST", {});
     state.watched = result.id;
-    notice("正在生成离线音画实验…");
+    notice("");
     await refresh();
   } catch (error) {
     notice(error.message);
@@ -912,7 +959,6 @@ $("run-form").addEventListener("submit", async (event) => {
       }
       await api("/api/start", "POST", { id, model: state.model, question_pipeline: questionPipeline });
       state.watched = id;
-      notice("评测已开始…");
     } else {
       let videoSettings;
       if (source === "wan") {
@@ -928,10 +974,11 @@ $("run-form").addEventListener("submit", async (event) => {
       $("wan-key").value = "";
       $("custom-video-key").value = "";
       state.watched = id;
-      notice("正在生成 MP4…");
     }
     $("run-dialog").close();
     setView("overview");
+    notice("");
+    await refresh();
   } catch (error) { $("run-feedback").textContent = error.message; }
   finally { $("start-run").disabled = false; $("generate").disabled = false; }
 });
@@ -995,5 +1042,7 @@ showMetrics();
 showRows();
 showDetail();
 api("/api/connections").then(setConnections).catch((error) => notice(error.message));
-refresh().then(() => { if (!state.history.length && !state.jobs.length) loadDemo(); }).catch((e) => notice(e.message));
+refresh().then((updated) => {
+  if (updated && !state.history.length && !state.jobs.length) loadDemo();
+}).catch((e) => notice(e.message));
 setInterval(() => refresh().catch((e) => notice(e.message)), 2500);

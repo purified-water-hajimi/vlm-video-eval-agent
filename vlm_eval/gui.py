@@ -114,7 +114,7 @@ class Workspace:
             write_json(self.result_path(ident), result)
             return ident
 
-        self.spawn(ident, f"模型复判 · {judge.name}", run, 1)
+        self.spawn(ident, f"模型复判 · {judge.name}", run, 1, stage="evaluating", case_id=case_id)
         return ident
 
     def create_run(self, cases, generator, category):
@@ -149,16 +149,21 @@ class Workspace:
             self.staged.pop(ident)
 
         def run():
-            def progress(done, total):
-                with self.lock:
-                    self.active[ident].update(done=done, total=total)
-
             verify_vision(judge)
-            result = self.evaluate(cases, videos, judge, generator, progress)
+            result = self.evaluate(cases, videos, judge, generator, self.evaluation_progress(ident, cases))
             write_json(self.result_path(ident), result)
             return ident
 
-        self.spawn(ident, generator, run, len(cases))
+        self.spawn(ident, generator, run, len(cases), stage="evaluating", case_id=cases[0]["case_id"])
+
+    def evaluation_progress(self, ident, cases):
+        def progress(done, total):
+            case_id = cases[done]["case_id"] if done < len(cases) else None
+            with self.lock:
+                self.active[ident].update(stage="evaluating", case_id=case_id, done=done,
+                                          total=total, phase="评测 MP4")
+
+        return progress
 
     def generate_videos(self, data):
         source = data.get("source")
@@ -194,10 +199,6 @@ class Workspace:
                 write_json(draft, result)
                 draft.replace(result_path)
 
-        def progress(done, total, phase):
-            with self.lock:
-                self.active[ident].update(done=done, total=total, phase=phase)
-
         def run():
             rows = []
             version = CHECKLIST_VERSION if any(case.get("criteria") for case in cases) else RUBRIC_VERSION
@@ -207,7 +208,9 @@ class Workspace:
             for index, case in enumerate(cases):
                 path = videos / f"{case['case_id']}.mp4"
                 row = {"case": case, "video": str(path), "status": "ready"}
-                progress(index, len(cases), "生成 MP4 · " + case["case_id"])
+                with self.lock:
+                    self.active[ident].update(done=index, case_id=case["case_id"],
+                                              phase="生成 MP4 · " + case["case_id"])
 
                 def submitted(task_id):
                     row["generation_task_id"] = task_id
@@ -220,17 +223,19 @@ class Workspace:
                     row.update(status="error", error=str(exc))
                 rows.append(row)
 
+            with self.lock:
+                self.active[ident].update(done=len(cases), case_id=None, phase="生成 MP4")
             publish(result)
             ready = [row["case"] for row in rows if row.get("video_ready")]
             if judge is None or not ready:
                 return ident
 
-            progress(0, len(ready), "评测 MP4")
+            progress = self.evaluation_progress(ident, ready)
+            progress(0, len(ready))
             try:
                 if engine:
                     verify_vision(judge)
-                graded = self.evaluate(ready, videos, judge, generator,
-                                       lambda done, total: progress(done, total, "评测 MP4"))
+                graded = self.evaluate(ready, videos, judge, generator, progress)
             except (OSError, ValueError) as exc:
                 result["evaluation_error"] = str(exc)
                 publish(result)
@@ -241,7 +246,7 @@ class Workspace:
             publish(graded)
             return ident
 
-        self.spawn(ident, generator, run, len(cases))
+        self.spawn(ident, generator, run, len(cases), stage="generating", case_id=cases[0]["case_id"])
         return ident
 
     def demo(self):
@@ -263,12 +268,12 @@ class Workspace:
         self.spawn(ident, "离线音画实验", run, 0, deduplicate=True)
         return ident
 
-    def spawn(self, ident, label, work, total, deduplicate=False):
+    def spawn(self, ident, label, work, total, *, stage=None, case_id=None, deduplicate=False):
         with self.lock:
             if deduplicate and self.active.get(ident, {}).get("status") == "running":
                 return
             self.active[ident] = {"id": ident, "label": label, "status": "running", "done": 0,
-                                  "total": total}
+                                  "total": total, "stage": stage, "case_id": case_id}
 
         def execute():
             try:
