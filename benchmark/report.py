@@ -26,6 +26,18 @@ def review_rows(db, split=None):
         WHERE (? IS NULL OR {RUN_SPLIT}=?) ORDER BY h.id""", (split, split))
 
 
+def leaderboard_page(db, split, protocol, dimension, page, size):
+    offset = (page - 1) * size
+    rows = db.execute(f"""SELECT a.model, round(a.elo, 2) AS elo, a.votes,
+        json_extract(r.config, '$.harness') AS harness
+        FROM ratings a JOIN runs r ON r.protocol=a.protocol AND r.model=a.model
+        WHERE {RUN_SPLIT}=? AND a.protocol=? AND a.dimension=?
+        ORDER BY a.elo DESC, a.model LIMIT ? OFFSET ?""",
+        (split, protocol, dimension, size + 1, offset)).fetchall()
+    return {"rows": [{"rank": offset + i, **dict(row)} for i, row in enumerate(rows[:size], 1)],
+            "page": page, "has_next": len(rows) > size}
+
+
 def ranks(values):
     """Average the rank positions of tied values, as in vlm_eval.calibration."""
     groups = defaultdict(list)
