@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 from .benchmark import CASE, VERSIONS, MeasuredJudge
 from .cases import (CATEGORIES, CHECKLIST_VERSION, RUBRIC, RUBRIC_VERSION, generate_cases,
                     validate_cases, validate_category, write_json)
+from .codex_animation import CodexAnimationGenerator
 from .connections import Connections
 from .demo import run_demo
 from .judge import JUDGE_VERSION, MAX_CLIP_BYTES
@@ -167,14 +168,17 @@ class Workspace:
             generator = "本地渲染 · 月球邮局"
             judge = MeasuredJudge() if auto_score else None
             engine = None
-        elif source in ("wan", "custom"):
+        elif source in ("wan", "custom", "codex-animation"):
             cases, category = data["cases"], data.get("category")
             if source == "wan":
                 engine = WanVideoGenerator(data["video_settings"])
                 generator = f"{WAN_MODEL} · 720p · {engine.duration}s"
-            else:
+            elif source == "custom":
                 generator = data["generator"]
                 engine = HttpVideoGenerator(data["video_settings"], generator)
+            else:
+                engine = CodexAnimationGenerator(data.get("animation_model", ""))
+                generator = f"Codex 动画 · {engine.model}"
             judge = evaluation_judge(data, self.connections) if auto_score else None
         else:
             raise ValueError("请选择有效的视频来源")
