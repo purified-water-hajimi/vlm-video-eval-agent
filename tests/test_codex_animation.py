@@ -27,6 +27,8 @@ class CodexAnimationTests(unittest.TestCase):
             self.assertEqual(request_scene("codex.exe", "gpt-test", CASE["prompt"]), SCENE)
         self.assertIn(CASE["prompt"], request.call_args.args[2])
         self.assertEqual(request.call_args.kwargs["output_schema"], SCENE_SCHEMA)
+        layers = SCENE_SCHEMA["properties"]["layers"]
+        self.assertEqual(layers["items"]["properties"]["geometry"]["maxItems"], 48)
         with self.assertRaisesRegex(ValueError, "字段"):
             validate_scene({**SCENE, "command": "untrusted text"})
 
