@@ -20,6 +20,7 @@ from vlm_eval.connections import Connections, IS_WINDOWS
 from vlm_eval.demo import render
 from vlm_eval.gui import Workspace, WorkspaceServer
 from vlm_eval.providers import PROBE_COLORS, make_judge
+from vlm_eval.video_generation import HttpVideoGenerator
 
 CASE = {"case_id": "e2e-pulse", "focus": "motion", "prompt": "画面闪白三次",
         "check": "核对画面的时间变化"}
@@ -85,6 +86,38 @@ class ModelHandler(BaseHTTPRequestHandler):
             {"finish_reason": "stop", "message": {"content": json.dumps(output)}}]})
 
 
+class ExternalGeneratorHandler(ModelHandler):
+    def do_POST(self):
+        if self.path != "/generate":
+            return super().do_POST()
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.generations.append((body, self.headers.get("Authorization")))
+        if body["model"] == "sync-model":
+            return self.send_clip()
+        data = b'{"task_id":"generated-01"}'
+        self.send_response(202)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Location", "/jobs/generated-01")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if self.path == "/jobs/generated-01":
+            return self.respond({"status": "succeeded", "video_url": "/files/clip"})
+        if self.path == "/files/clip":
+            return self.send_clip()
+        return super().do_GET()
+
+    def send_clip(self):
+        data = self.server.video_fixture
+        self.send_response(200)
+        self.send_header("Content-Type", "video/mp4")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
 def call(url, data=None, method="GET", headers=None):
     headers = {"X-VLM-Workspace": "1", **(headers or {})}
     if isinstance(data, dict):
@@ -99,6 +132,16 @@ def call(url, data=None, method="GET", headers=None):
 
 
 class ProviderTests(unittest.TestCase):
+    def test_custom_generator_restricts_returned_addresses(self):
+        generator = HttpVideoGenerator({"url": "http://127.0.0.1:8090/generate",
+                                        "download_origin": "https://media.example.test"}, "own-model")
+        with self.assertRaisesRegex(ValueError, "未配置"):
+            generator.resolve(generator.url, "https://media.example.test/job")
+        with self.assertRaisesRegex(ValueError, "未配置"):
+            generator.resolve(generator.url, "http://localhost:9000/private", download=True)
+        self.assertEqual(generator.resolve(generator.url, "https://media.example.test/file", download=True),
+                         "https://media.example.test/file")
+
     def test_only_loopback_permits_plain_http(self):
         with self.assertRaisesRegex(ValueError, "HTTPS"):
             make_judge("chat-frames", MODEL, "test-key", base_url="http://example.test/v1")
@@ -142,6 +185,52 @@ class ProviderTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
 class WorkspaceTests(unittest.TestCase):
+    def test_custom_generator_collects_mp4_and_scores_without_upload(self):
+        with TemporaryDirectory(prefix="custom-video-test-") as folder:
+            fixture = Path(folder) / "fixture.mp4"
+            render(fixture, [0.75, 1.75, 2.75], 0.0)
+            with ThreadingHTTPServer(("127.0.0.1", 0), ExternalGeneratorHandler) as service, \
+                 WorkspaceServer(0, Workspace(Path(folder) / "runs", evaluate)) as workspace:
+                service.generations, service.requests = [], []
+                service.video_fixture, service.text_only = fixture.read_bytes(), False
+                workers = [threading.Thread(target=server.serve_forever, daemon=True)
+                           for server in (service, workspace)]
+                for worker in workers:
+                    worker.start()
+                try:
+                    root = f"http://{workspace.host}"
+                    base = f"http://127.0.0.1:{service.server_port}"
+                    for model, score in (("own-model-v1", True), ("sync-model", False)):
+                        ident = call(root + "/api/generate-videos", {"source": "custom", "generator": model,
+                            "cases": [CASE], "category": "cartoon", "auto_score": score,
+                            "model": {"provider": "chat-frames", "model": MODEL, "base_url": base},
+                            "video_settings": {"url": base + "/generate", "api_key": "test-gen-key"}}, "POST")["id"]
+                        for _ in range(140):
+                            status = call(root + "/api/state")
+                            if any(run["id"] == ident for run in status["history"]) and not any(
+                                job["id"] == ident and job["status"] == "running" for job in status["jobs"]
+                            ):
+                                break
+                            time.sleep(.1)
+                        result = call(root + f"/api/runs/{ident}")
+                        row = result["rows"][0]
+                        self.assertEqual(result["generation_source"], "custom")
+                        self.assertEqual(result["evaluated"], score)
+                        self.assertEqual(row["status"], "ok" if score else "ready")
+                        if score:
+                            self.assertEqual(row["generation_task_id"], "generated-01")
+                            self.assertEqual(row["scores"]["motion"]["score"], 2)
+                        self.assertEqual(call(root + f"/api/runs/{ident}/video/{CASE['case_id']}"),
+                                         (200, service.video_fixture))
+                        self.assertEqual(service.generations[-1], ({"case_id": CASE["case_id"],
+                            "model": model, "prompt": CASE["prompt"]}, "Bearer test-gen-key"))
+                        self.assertNotIn("test-gen-key", json.dumps(result))
+                finally:
+                    workspace.shutdown()
+                    service.shutdown()
+                    for worker in workers:
+                        worker.join(2)
+
     def test_generated_mp4_survives_failed_vision_verification(self):
         submit = "/api/v1/services/aigc/video-generation/video-synthesis"
         poll = "/api/v1/tasks/wan-test-task"

@@ -23,7 +23,7 @@ from .providers import discover_models, generate_model_cases, list_endpoint_mode
 from .questions import QuestionJudge
 from .reports import align_checks, compare, load_run, summarize
 from .reviews import load_review, review_path, save_review
-from .video_generation import WAN_MODEL, WanVideoGenerator, render_local
+from .video_generation import WAN_MODEL, HttpVideoGenerator, WanVideoGenerator, render_local
 
 WEB = Path(__file__).with_name("web")
 ASSETS = {"/": ("index.html", "text/html"), "/main.css": ("main.css", "text/css"),
@@ -166,11 +166,15 @@ class Workspace:
             cases, category = [CASE], "cartoon"
             generator = "本地渲染 · 月球邮局"
             judge = MeasuredJudge() if auto_score else None
-            wan = None
-        elif source == "wan":
+            engine = None
+        elif source in ("wan", "custom"):
             cases, category = data["cases"], data.get("category")
-            wan = WanVideoGenerator(data["video_settings"])
-            generator = f"{WAN_MODEL} · 720p · {wan.duration}s"
+            if source == "wan":
+                engine = WanVideoGenerator(data["video_settings"])
+                generator = f"{WAN_MODEL} · 720p · {engine.duration}s"
+            else:
+                generator = data["generator"]
+                engine = HttpVideoGenerator(data["video_settings"], generator)
             judge = evaluation_judge(data, self.connections) if auto_score else None
         else:
             raise ValueError("请选择有效的视频来源")
@@ -206,7 +210,7 @@ class Workspace:
                     write_json(folder / f"{case['case_id']}.task.json", {"task_id": task_id})
 
                 try:
-                    row["media"] = (wan.generate(case["prompt"], path, submitted) if wan else render_local(path))
+                    row["media"] = (engine.generate(case["prompt"], path, submitted) if engine else render_local(path))
                     row["video_ready"] = True
                 except (ValueError, OSError) as exc:
                     row.update(status="error", error=str(exc))
@@ -219,7 +223,7 @@ class Workspace:
 
             progress(0, len(ready), "评测 MP4")
             try:
-                if wan:
+                if engine:
                     verify_vision(judge)
                 graded = self.evaluate(ready, videos, judge, generator,
                                        lambda done, total: progress(done, total, "评测 MP4"))
