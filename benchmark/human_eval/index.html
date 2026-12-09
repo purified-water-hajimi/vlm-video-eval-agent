@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>视频生成盲评</title>
+<style>
+  :root{font:16px/1.6 system-ui,sans-serif;color:#192621;background:#eef2ee;--ink:#192621;--mint:#dbece2;--line:#cdd8d0;--accent:#236249}
+  *{box-sizing:border-box} [hidden]{display:none!important}
+  body{margin:0} header{background:#1b342b;color:#f6faf7} .wrap{max-width:1120px;margin:auto;padding:0 clamp(18px,4vw,48px)}
+  header .wrap{min-height:86px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding-block:14px}
+  h1{font-size:clamp(1.25rem,3vw,1.9rem);margin:0} main{padding-block:30px!important} h2{margin:0 0 8px;font-size:1.3rem} h3{margin:20px 0 8px;font-size:1rem}
+  p{margin:0 0 12px} button,input,textarea,select{font:inherit} button{color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:8px;padding:7px 13px;cursor:pointer} button:hover{background:var(--mint)}
+  button[aria-pressed=true],button.primary{background:var(--accent);color:white;border-color:transparent} button:disabled{opacity:.5;cursor:default}
+  input,textarea,select{padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink)} textarea{display:block;width:100%;resize:vertical;min-height:72px;margin:4px 0 12px}
+  :focus-visible{outline:3px solid #c88b2a;outline-offset:3px} .row{display:flex;align-items:center;flex-wrap:wrap;gap:8px} .panel{padding:clamp(14px,3vw,24px);border:1px solid var(--line);background:#fafcf9;border-radius:13px;margin-bottom:16px}
+  .media{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px;margin:18px 0} figure{margin:0} figcaption{font-weight:650;margin-bottom:5px} video{display:block;width:100%;aspect-ratio:16/9;background:#111a17;border-radius:8px}
+  details{color:#384f43} ul{margin:4px 0 10px;padding-left:22px} .muted{color:#485d52} .error,.warning{color:#88320f} .warning{background:#fff1da;padding:8px 12px;border-radius:6px;margin-bottom:8px}
+  #status{margin-top:12px} .table{overflow:auto} table{width:100%;border-collapse:collapse;text-align:left} td,th{border-bottom:1px solid var(--line);padding:5px 8px;white-space:nowrap} canvas{max-width:100%;height:auto;background:#fff;border:1px solid var(--line);border-radius:7px} code{overflow-wrap:anywhere}
+</style>
+<header><div class="wrap"><h1>视频生成盲评</h1><nav class="row" aria-label="视图"><button id="reviewTab" aria-pressed="true">盲评</button><button id="adminTab" aria-pressed="false">后台</button></nav></div></header>
+<main class="wrap">
+  <section id="review">
+    <div class="panel">
+      <form id="login" class="row"><label for="reviewer">评审员代号</label><input id="reviewer" maxlength="64" required><button class="primary">开始或继续</button></form>
+      <div id="session" class="row" hidden><strong id="reviewerName"></strong><button id="change">切换评审员</button><button id="pair" aria-pressed="true">两两对比</button><button id="single" aria-pressed="false">单条 1–5 分</button></div>
+      <p id="status" role="status"></p>
+    </div>
+    <article id="task" class="panel" hidden>
+      <h2 id="dimension"></h2><p id="prompt"></p>
+      <details open><summary>判据</summary><strong>必须出现</strong><ul id="must"></ul><strong>必须避免</strong><ul id="avoid"></ul></details>
+      <div id="videos" class="media"></div>
+      <p id="ratingGuide" class="muted"></p>
+      <label for="comment">评语（可选）</label><textarea id="comment" maxlength="2000"></textarea>
+      <div id="actions" class="row"></div>
+    </article>
+  </section>
+  <section id="admin" hidden>
+    <div class="panel"><form id="adminForm" class="row"><label for="adminKey">后台访问码</label><input id="adminKey" type="password" autocomplete="off" required><button class="primary">查看结果</button><button id="csv" type="button">导出评审 CSV</button></form><p id="adminStatus" role="status"></p></div>
+    <div id="results"></div>
+  </section>
+</main>
+<script>
+  'use strict';
+  const $ = id => document.getElementById(id);
+  let mode = 'pair', task = null, reviewer = null, pending = false, generation = 0;
+  let submitting = false;
+  function element(tag, text, parent, className) {
+    const node = document.createElement(tag);
+    if (text != null) node.textContent = text;
+    if (className) node.className = className;
+    if (parent) parent.append(node);
+    return node;
+  }
+  async function request(url, method = 'GET', data, admin = false) {
+    const headers = {};
+    if (method !== 'GET') headers['X-Benchmark-Workspace'] = '1';
+    if (data) headers['Content-Type'] = 'application/json';
+    if (admin) headers['X-Benchmark-Admin'] = $('adminKey').value;
+    const response = await fetch(url, {method, headers, body: data && JSON.stringify(data), cache: 'no-store'});
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      const error = new Error(typeof body.detail === 'string' ? body.detail : `请求失败（${response.status}）`);
+      error.status = response.status;
+      throw error;
+    }
+    return response;
+  }
+  function status(text, error = false, id = 'status') {
+    $(id).textContent = text;
+    $(id).classList.toggle('error', error);
+  }
+  function showSession(name) {
+    reviewer = name;
+    $('login').hidden = Boolean(name);
+    $('session').hidden = !name;
+    $('reviewerName').textContent = name || '';
+  }
+  function setView(showAdmin) {
+    $('admin').hidden = !showAdmin;
+    $('review').hidden = showAdmin;
+    $('adminTab').setAttribute('aria-pressed', showAdmin);
+    $('reviewTab').setAttribute('aria-pressed', !showAdmin);
+    if (showAdmin) $('videos').querySelectorAll('video').forEach(video => video.pause());
+  }
+  $('reviewTab').onclick = () => setView(false);
+  $('adminTab').onclick = () => setView(true);
+  $('change').onclick = () => {
+    if (submitting) return;
+    ++generation; pending = false; task = null;
+    $('task').hidden = true;
+    $('videos').replaceChildren();
+    showSession(null); status(''); $('reviewer').focus();
+  };
+  $('login').onsubmit = async event => {
+    event.preventDefault();
+    const button = $('login').querySelector('button');
+    button.disabled = true;
+    try {
+      const response = await request('/api/session', 'POST', {reviewer: $('reviewer').value});
+      showSession((await response.json()).reviewer);
+      await next();
+    } catch (error) { status(error.message, true); }
+    finally { button.disabled = false; }
+  };
+  for (const key of ['pair', 'single']) $(key).onclick = () => {
+    if (mode === key || submitting) return;
+    mode = key;
+    for (const name of ['pair', 'single']) $(name).setAttribute('aria-pressed', name === mode);
+    next();
+  };
+  async function next() {
+    const token = ++generation;
+    pending = true; task = null; $('task').hidden = true; $('videos').replaceChildren();
+    status('正在获取评审样本…');
+    try {
+      const response = await request(`/api/next/${mode}`, 'POST');
+      const data = await response.json();
+      if (token !== generation) return;
+      if (!data.assignment) {
+        status(mode === 'pair' ? '当前没有可比较的同题视频，或你已评完。' : '当前没有待评视频，或你已评完。');
+        return;
+      }
+      task = data;
+      status('');
+      $('dimension').textContent = data.dimension;
+      $('prompt').textContent = data.prompt;
+      for (const [id, list] of [['must', data.checkpoints.must_include], ['avoid', data.checkpoints.must_avoid]]) {
+        $(id).replaceChildren(...list.map(item => element('li', item)));
+      }
+      data.videos.forEach((src, i) => {
+        const figure = element('figure', null, $('videos'));
+        element('figcaption', mode === 'pair' ? ['视频 A', '视频 B'][i] : '待评视频', figure);
+        const video = element('video', null, figure);
+        video.src = src; video.controls = true; video.playsInline = true; video.preload = 'metadata';
+        video.onerror = () => status('视频无法播放，可跳过该题。', true);
+      });
+      $('ratingGuide').textContent = mode === 'pair' ? '按当前维度选出更好的一条，表现接近可选平局。' : '1 为明显失败，3 为部分满足，5 为充分满足。';
+      $('comment').value = ''; $('actions').replaceChildren();
+      if (mode === 'pair') {
+        for (const [label, outcome] of [['A 更好','a'], ['B 更好','b'], ['平局','tie']]) addAction(label, outcome);
+      } else {
+        for (let i = 1; i <= 5; ++i) addAction(`${i} 分`, 'score', i);
+      }
+      addAction('跳过', 'skip');
+      $('task').hidden = false;
+    } catch (error) { if (token === generation) status(error.message, true); }
+    finally { if (token === generation) pending = false; }
+  }
+  function addAction(label, outcome, score = null) {
+    const button = element('button', label, $('actions'), outcome === 'skip' ? '' : 'primary');
+    button.onclick = async () => {
+      if (!task || pending || submitting) return;
+      submitting = true;
+      for (const b of $('actions').children) b.disabled = true;
+      try {
+        await request(`/api/review/${task.assignment}`, 'POST', {outcome, score, comment: $('comment').value});
+        await next();
+      } catch (error) {
+        if (error.status === 409) await next();
+        else status(error.message, true);
+      } finally {
+        submitting = false;
+        for (const b of $('actions').children) b.disabled = false;
+      }
+    };
+  }
+  function table(parent, headings, records) {
+    const wrapper = element('div', null, parent, 'table');
+    const node = element('table', null, wrapper);
+    const head = element('tr', null, element('thead', null, node));
+    for (const heading of headings) element('th', heading, head);
+    const body = element('tbody', null, node);
+    for (const record of records) {
+      const row = element('tr', null, body);
+      for (const value of record) element('td', value, row);
+    }
+  }
+  function scatter(parent, points) {
+    if (!points.length) { element('p', '暂无人机配对样本。', parent, 'muted'); return; }
+    const canvas = element('canvas', null, parent);
+    canvas.width = 540; canvas.height = 300;
+    canvas.setAttribute('role', 'img');
+    canvas.setAttribute('aria-label', '机器分与人评分散点图，蓝绿色为成对偏好，橙色为单条评分');
+    const ctx = canvas.getContext('2d');
+    const left = 56, top = 18, width = 450, height = 223;
+    ctx.font = '14px system-ui'; ctx.fillStyle = '#192621';
+    for (let i = 0; i <= 4; ++i) {
+      const tick = i / 4, x = left + tick * width, y = top + (1 - tick) * height;
+      ctx.strokeStyle = '#dce5de'; ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(left + width, y); ctx.moveTo(x, top); ctx.lineTo(x, top + height); ctx.stroke();
+      ctx.fillText(tick.toFixed(2), x - 14, top + height + 20); ctx.fillText(tick.toFixed(2), 14, y + 5);
+    }
+    ctx.fillText('机器分 →', 242, 282); ctx.fillText('人评 ↑', 7, 16);
+    for (const point of points) {
+      ctx.fillStyle = point.mode === 'pair' ? '#236249aa' : '#a95617aa';
+      ctx.beginPath(); ctx.arc(left + point.machine * width, top + (1 - point.human) * height, 4, 0, Math.PI * 2); ctx.fill();
+    }
+    element('p', '蓝绿色为成对偏好，橙色为单条评分。两轴范围 0–1。', parent, 'muted');
+  }
+  function dashboard(data) {
+    const results = $('results'); results.replaceChildren();
+    for (const warning of data.warnings) element('p', warning, results, 'warning');
+    if (!data.groups.length) element('p', '暂无已导入的视频。', results);
+    data.groups.forEach((group, index) => {
+      const panel = element('article', null, results, 'panel');
+      element('h2', `口径 ${index + 1} · ${group.config.dataset.split} · ${group.protocol.slice(0,12)}`, panel);
+      for (const warning of group.warnings) element('p', warning, panel, 'warning');
+      const counts = group.reviews;
+      element('p', `成对投票 ${counts.pair} · 单条打分 ${counts.single} · 跳过 ${counts.skip}`, panel);
+      element('h3', '各维度 ELO 榜', panel);
+      if (group.elo.length) table(panel, ['维度','模型','harness','ELO','投票'], group.elo.map(r => [data.dimensions[r.dimension], r.model, group.config.harness || '—', r.elo, r.votes]));
+      else element('p', '暂无成对投票。', panel);
+      element('h3', '单条评分分布', panel);
+      table(panel, ['分数','1','2','3','4','5'], [['次数', ...Object.values(group.distribution)]]);
+      element('h3', '机器分与人评分', panel);
+      scatter(panel, group.points);
+    });
+  }
+  $('adminForm').onsubmit = async event => {
+    event.preventDefault(); $('results').replaceChildren(); status('正在读取结果…', false, 'adminStatus');
+    try { dashboard(await (await request('/api/admin', 'GET', undefined, true)).json()); status('', false, 'adminStatus'); }
+    catch (error) { status(error.message, true, 'adminStatus'); }
+  };
+  $('csv').onclick = async () => {
+    try {
+      const response = await request('/api/admin/reviews.csv', 'GET', undefined, true);
+      const url = URL.createObjectURL(await response.blob());
+      const link = element('a'); link.href = url; link.download = 'reviews.csv'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) { status(error.message, true, 'adminStatus'); }
+  };
+  request('/api/session').then(response => response.json()).then(data => {
+    if (!reviewer && data.reviewer) { showSession(data.reviewer); next(); }
+  }).catch(error => status(error.message, true));
+</script>
+</body>
+</html>

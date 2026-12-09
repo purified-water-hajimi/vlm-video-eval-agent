@@ -1,0 +1,1 @@
+"""Standalone video generation benchmark."""

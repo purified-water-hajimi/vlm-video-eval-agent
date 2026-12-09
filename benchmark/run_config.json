@@ -1,0 +1,13 @@
+{
+  "few_shot": {"count": 0, "template": null},
+  "pass_at_k": {"k": 1, "samples": 1, "selection": "first"},
+  "thinking": {"effort": "off", "max_tokens": 0},
+  "tool_permissions": [],
+  "scoring_model": {"name": "offline-pixels", "version": "1"},
+  "scoring_prompt_version": "checklist-v1",
+  "prompt_version": "video-prompts-v1",
+  "dataset": {"split": "auto", "source": "bundled"},
+  "harness": null,
+  "elapsed_seconds": null,
+  "tokens": {"input": null, "output": null, "thinking": null}
+}

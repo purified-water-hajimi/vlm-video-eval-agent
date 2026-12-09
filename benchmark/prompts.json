@@ -1,0 +1,1910 @@
+[
+  {
+    "id": "1",
+    "dimension": "subject_consistency",
+    "prompt": "黄雨衣邮递员从街角走近镜头后侧身投信，胸前蓝色圆徽始终保留",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "黄雨衣",
+        "胸前蓝色圆徽在正面与侧面一致"
+      ],
+      "must_avoid": [
+        "中途换色或换人"
+      ]
+    }
+  },
+  {
+    "id": "2",
+    "dimension": "subject_consistency",
+    "prompt": "一只白猫蹲在椅上，起身转半圈露出黑色左耳后坐下",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "白猫",
+        "左耳始终黑色"
+      ],
+      "must_avoid": [
+        "黑斑移到右耳"
+      ]
+    }
+  },
+  {
+    "id": "3",
+    "dimension": "subject_consistency",
+    "prompt": "戴绿色贝雷帽的小机器人从桌上跳到地面并回望",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "绿帽",
+        "胸口三角灯始终保留"
+      ],
+      "must_avoid": [
+        "帽子消失"
+      ]
+    }
+  },
+  {
+    "id": "4",
+    "dimension": "subject_consistency",
+    "prompt": "黑狗叼蓝飞盘跑过两棵树并折返",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "同一只黑狗",
+        "同一个蓝飞盘"
+      ],
+      "must_avoid": [
+        "飞盘在嘴中换色"
+      ]
+    }
+  },
+  {
+    "id": "5",
+    "dimension": "subject_consistency",
+    "prompt": "带单条黄色斜纹的红帆船掠过码头并转向",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "红帆",
+        "单条黄色斜纹跨镜头一致"
+      ],
+      "must_avoid": [
+        "多出黄色斜纹"
+      ]
+    }
+  },
+  {
+    "id": "6",
+    "dimension": "subject_consistency",
+    "prompt": "单腿有蓝色护膝的滑板手绕锥桶后停下",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "蓝色护膝留在同一条腿"
+      ],
+      "must_avoid": [
+        "护膝在两腿间跳变"
+      ]
+    }
+  },
+  {
+    "id": "7",
+    "dimension": "subject_consistency",
+    "prompt": "手提藤篮的奶奶被公交站牌遮挡后重新露出",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "银发和紫外套",
+        "重新出现时带同一藤篮"
+      ],
+      "must_avoid": [
+        "遮挡后变成另一人"
+      ]
+    }
+  },
+  {
+    "id": "8",
+    "dimension": "subject_consistency",
+    "prompt": "蓝方块骑士走进冷光再穿过暖光，肩章上的金色太阳保持不变",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "同一轮廓和肩章跨照明保持"
+      ],
+      "must_avoid": [
+        "太阳变成月亮"
+      ]
+    }
+  },
+  {
+    "id": "9",
+    "dimension": "subject_consistency",
+    "prompt": "橙色潜水员在水下短暂被鱼群遮挡，从鱼群后继续游出",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "橙色潜水服",
+        "右侧银色气瓶扣前后保持"
+      ],
+      "must_avoid": [
+        "气瓶数量突然变化"
+      ]
+    }
+  },
+  {
+    "id": "10",
+    "dimension": "subject_consistency",
+    "prompt": "左角缺口的纸皇冠随主人点头、侧看和低头",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "同一缺口跨角度可对照"
+      ],
+      "must_avoid": [
+        "缺口移到右角"
+      ]
+    }
+  },
+  {
+    "id": "11",
+    "dimension": "subject_consistency",
+    "prompt": "木偶在镜前脱下红围巾，镜头继续跟拍直到它把围巾放到桌上",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "同一木偶",
+        "围巾脱下前后一致"
+      ],
+      "must_avoid": [
+        "镜内凭空多出围巾"
+      ]
+    }
+  },
+  {
+    "id": "12",
+    "dimension": "subject_consistency",
+    "prompt": "两位同款蓝外套演员交错，佩戴银星耳钉者从前景退到远景",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "银星耳钉始终随同一演员"
+      ],
+      "must_avoid": [
+        "耳钉交换归属"
+      ]
+    }
+  },
+  {
+    "id": "13",
+    "dimension": "subject_consistency",
+    "prompt": "长毛狗钻过桌布再从桌下出来，背部白心形斑纹仍可见",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "遮挡前后同一位置的白心斑"
+      ],
+      "must_avoid": [
+        "斑纹在出场后变圆"
+      ]
+    }
+  },
+  {
+    "id": "14",
+    "dimension": "subject_consistency",
+    "prompt": "一只贴有三条黑胶带的行李箱上转盘，遮挡前后经过镜头两次",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "同一箱体",
+        "始终三条黑胶带"
+      ],
+      "must_avoid": [
+        "胶带数量或位置突变"
+      ]
+    }
+  },
+  {
+    "id": "15",
+    "dimension": "subject_consistency",
+    "prompt": "戴眼镜的小提琴手擦汗，手帕挡脸后继续拉琴",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "眼镜与脸部特征前后一致"
+      ],
+      "must_avoid": [
+        "出现两副重叠眼镜"
+      ]
+    }
+  },
+  {
+    "id": "16",
+    "dimension": "subject_consistency",
+    "prompt": "两只近似灰鸽擦身而过，持续跟拍脚戴红环的那只直到它落地",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "红环灰鸽是全程跟拍对象"
+      ],
+      "must_avoid": [
+        "红环转移到另一只"
+      ]
+    }
+  },
+  {
+    "id": "17",
+    "dimension": "subject_consistency",
+    "prompt": "鹦鹉在摇动的半透明窗帘前后穿行，左翼的一枚亮黄羽尖持续可认",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "同一鹦鹉",
+        "亮黄羽尖始终在左翼"
+      ],
+      "must_avoid": [
+        "羽尖复制成左右对称"
+      ]
+    }
+  },
+  {
+    "id": "18",
+    "dimension": "subject_consistency",
+    "prompt": "固定水杯在两个镜头间从俯视转侧视，杯耳三枚铆钉按原排列呈现",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "同一杯耳",
+        "三枚铆钉顺序一致"
+      ],
+      "must_avoid": [
+        "铆钉转移到杯身"
+      ]
+    }
+  },
+  {
+    "id": "19",
+    "dimension": "subject_consistency",
+    "prompt": "女孩推车经过雨棚反射，转身后肩带上的蓝星徽仍处于同一侧",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "肩带上的蓝星徽前后一致"
+      ],
+      "must_avoid": [
+        "现实和反射里凭空多一枚"
+      ]
+    }
+  },
+  {
+    "id": "20",
+    "dimension": "subject_consistency",
+    "prompt": "舞台暗下再亮起，从同侧跟拍鞋头带双白点的舞者穿过幕布",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "再次可见时仍有双白点",
+        "服装轮廓一致"
+      ],
+      "must_avoid": [
+        "暗场后鞋或舞者替换"
+      ]
+    }
+  },
+  {
+    "id": "21",
+    "dimension": "motion_smoothness",
+    "prompt": "固定镜头拍黄色玩具车匀速横穿画面",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "行进连续",
+        "速度基本均匀"
+      ],
+      "must_avoid": [
+        "瞬移"
+      ]
+    }
+  },
+  {
+    "id": "22",
+    "dimension": "motion_smoothness",
+    "prompt": "树枝在微风中缓慢往返摆动两次",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "两次连续摆动"
+      ],
+      "must_avoid": [
+        "反向时硬切"
+      ]
+    }
+  },
+  {
+    "id": "23",
+    "dimension": "motion_smoothness",
+    "prompt": "红球沿浅斜坡缓慢加速到底部",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "平滑加速"
+      ],
+      "must_avoid": [
+        "中途停帧"
+      ]
+    }
+  },
+  {
+    "id": "24",
+    "dimension": "motion_smoothness",
+    "prompt": "镜头匀速缓慢推近图书封面",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "边缘连续放大"
+      ],
+      "must_avoid": [
+        "推进时突然缩小"
+      ]
+    }
+  },
+  {
+    "id": "25",
+    "dimension": "motion_smoothness",
+    "prompt": "摆钟从左到右再从右到左连续摆动",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "经过中央最快",
+        "端点平顺换向"
+      ],
+      "must_avoid": [
+        "摆锤角度跳跃"
+      ]
+    }
+  },
+  {
+    "id": "26",
+    "dimension": "motion_smoothness",
+    "prompt": "圆形转盘沿同一方向转一周",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "角位移连续"
+      ],
+      "must_avoid": [
+        "突然倒转"
+      ]
+    }
+  },
+  {
+    "id": "27",
+    "dimension": "motion_smoothness",
+    "prompt": "跟拍小船穿过三道细浪，船体起伏逐次连贯",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "起伏连接",
+        "位移连续"
+      ],
+      "must_avoid": [
+        "船体跳帧"
+      ]
+    }
+  },
+  {
+    "id": "28",
+    "dimension": "motion_smoothness",
+    "prompt": "滑冰者起步、加速、滑过镜头再缓慢刹停",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "三段相接平滑"
+      ],
+      "must_avoid": [
+        "刹停瞬间换位置"
+      ]
+    }
+  },
+  {
+    "id": "29",
+    "dimension": "motion_smoothness",
+    "prompt": "一枚玻璃弹珠弹两次后滚停，弹跳高度依次降低",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "两段抛物线",
+        "缓停"
+      ],
+      "must_avoid": [
+        "触地位置跳变"
+      ]
+    }
+  },
+  {
+    "id": "30",
+    "dimension": "motion_smoothness",
+    "prompt": "树叶随风盘旋下降，在触地前轻轻翻转",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "旋转与下落连续"
+      ],
+      "must_avoid": [
+        "空中悬停后一帧落地"
+      ]
+    }
+  },
+  {
+    "id": "31",
+    "dimension": "motion_smoothness",
+    "prompt": "机械臂将白盒沿弧线放下，并在接触桌面前减速",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "弧线可跟踪",
+        "末端减速"
+      ],
+      "must_avoid": [
+        "盒子穿过桌面"
+      ]
+    }
+  },
+  {
+    "id": "32",
+    "dimension": "motion_smoothness",
+    "prompt": "俯拍两条鱼各自绕半圆交错，保持连续轨迹",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "两条独立弧线"
+      ],
+      "must_avoid": [
+        "交会点跳帧"
+      ]
+    }
+  },
+  {
+    "id": "33",
+    "dimension": "motion_smoothness",
+    "prompt": "镜头与慢跑者并行，跑者跨过两道窄水沟",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "两段连续跨步",
+        "背景视差连续"
+      ],
+      "must_avoid": [
+        "脚步出现循环回跳"
+      ]
+    }
+  },
+  {
+    "id": "34",
+    "dimension": "motion_smoothness",
+    "prompt": "模特在转台上转身，镜头同时平滑升起到俯视",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "人物转动和升镜连续"
+      ],
+      "must_avoid": [
+        "突然跳到俯视"
+      ]
+    }
+  },
+  {
+    "id": "35",
+    "dimension": "motion_smoothness",
+    "prompt": "舞者拉起长布绕身一周，布尾以顺滑波纹随后落下",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "布尾有延迟并连续跟随"
+      ],
+      "must_avoid": [
+        "布料形状跨帧断裂"
+      ]
+    }
+  },
+  {
+    "id": "36",
+    "dimension": "motion_smoothness",
+    "prompt": "镜头穿过拱门后立即向右缓弯，沿栏杆保持连续视差",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "直行到曲线过渡连续"
+      ],
+      "must_avoid": [
+        "拱门前后硬切"
+      ]
+    }
+  },
+  {
+    "id": "37",
+    "dimension": "motion_smoothness",
+    "prompt": "滑板车手上坡、在坡顶减速转向、再沿原坡下滑",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "坡顶连续换向",
+        "速度曲线合理"
+      ],
+      "must_avoid": [
+        "转向时凭空反向"
+      ]
+    }
+  },
+  {
+    "id": "38",
+    "dimension": "motion_smoothness",
+    "prompt": "操纵杆推动连杆，连杆带动三片扇叶依次启动",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "三个启动时刻可分",
+        "旋转逐步加速"
+      ],
+      "must_avoid": [
+        "扇叶瞬时满速"
+      ]
+    }
+  },
+  {
+    "id": "39",
+    "dimension": "motion_smoothness",
+    "prompt": "特写水滴沿两段斜角连续滑行，汇入另一滴后略加速",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "拐角不断帧",
+        "汇合可追踪"
+      ],
+      "must_avoid": [
+        "水滴在交界处重生"
+      ]
+    }
+  },
+  {
+    "id": "40",
+    "dimension": "motion_smoothness",
+    "prompt": "两辆手推车从不同方向接近，前车刹停后后车平滑绕行",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "前车速度渐减",
+        "后车轨迹连续"
+      ],
+      "must_avoid": [
+        "穿模或定格"
+      ]
+    }
+  },
+  {
+    "id": "41",
+    "dimension": "aesthetic_quality",
+    "prompt": "柔和晨光下拍一支浅粉玫瑰，留出干净负空间",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "花瓣纹理",
+        "干净背景"
+      ],
+      "must_avoid": [
+        "大片高光过曝"
+      ]
+    }
+  },
+  {
+    "id": "42",
+    "dimension": "aesthetic_quality",
+    "prompt": "低机位拍雨后石板，暖色窗灯映在冷色水面",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "冷暖分明",
+        "倒影层次清晰"
+      ],
+      "must_avoid": [
+        "反光糊成白块"
+      ]
+    }
+  },
+  {
+    "id": "43",
+    "dimension": "aesthetic_quality",
+    "prompt": "用深色背景和单侧轮廓光拍黑色茶壶",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "壶轮廓清楚",
+        "暗部细节可见"
+      ],
+      "must_avoid": [
+        "壶与背景完全融成黑块"
+      ]
+    }
+  },
+  {
+    "id": "44",
+    "dimension": "aesthetic_quality",
+    "prompt": "拍一盏窗边纸灯，光照渐变可看到纸纹",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "纸纹",
+        "柔和梯度"
+      ],
+      "must_avoid": [
+        "渐变横带"
+      ]
+    }
+  },
+  {
+    "id": "45",
+    "dimension": "aesthetic_quality",
+    "prompt": "高角度拍一排橘子，画面保持对角线排列",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "一致的对角线节奏",
+        "橘皮细节"
+      ],
+      "must_avoid": [
+        "边缘有强压缩块"
+      ]
+    }
+  },
+  {
+    "id": "46",
+    "dimension": "aesthetic_quality",
+    "prompt": "柔光下展示一枚带雕花的银戒指并缓慢绕拍",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "雕花清楚",
+        "镜面高光受控"
+      ],
+      "must_avoid": [
+        "高光吞没雕花"
+      ]
+    }
+  },
+  {
+    "id": "47",
+    "dimension": "aesthetic_quality",
+    "prompt": "薄雾早晨的码头以三层远近深度构图",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "三层明暗空间",
+        "近处清晰"
+      ],
+      "must_avoid": [
+        "所有层次灰成一片"
+      ]
+    }
+  },
+  {
+    "id": "48",
+    "dimension": "aesthetic_quality",
+    "prompt": "俯拍深蓝布上的三只浅色瓷碟，桌边避开构图中心",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "主次清楚",
+        "蓝白配色统一"
+      ],
+      "must_avoid": [
+        "瓷碟严重被裁边"
+      ]
+    }
+  },
+  {
+    "id": "49",
+    "dimension": "aesthetic_quality",
+    "prompt": "暗室拍一束透过百叶窗的光，缓慢经过放在桌上的书",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "光束层次",
+        "书在主体区"
+      ],
+      "must_avoid": [
+        "暗部明显色块"
+      ]
+    }
+  },
+  {
+    "id": "50",
+    "dimension": "aesthetic_quality",
+    "prompt": "逆光拍芦苇，保留细缘与背景雾气的空间层次",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "芦苇轮廓清晰",
+        "雾气有层次"
+      ],
+      "must_avoid": [
+        "大片纯白光斑"
+      ]
+    }
+  },
+  {
+    "id": "51",
+    "dimension": "aesthetic_quality",
+    "prompt": "舞台自拍风，用蓝绿窄光突出吉他的木纹",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "木纹可辨",
+        "色彩过渡自然"
+      ],
+      "must_avoid": [
+        "荧光剪切成色带"
+      ]
+    }
+  },
+  {
+    "id": "52",
+    "dimension": "aesthetic_quality",
+    "prompt": "鱼缸近景以水草虚化衬托中景透明鱼鳍",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "景深分层",
+        "鱼鳍细节"
+      ],
+      "must_avoid": [
+        "全画面同样模糊"
+      ]
+    }
+  },
+  {
+    "id": "53",
+    "dimension": "aesthetic_quality",
+    "prompt": "橱窗里以对称构图展示旧相机，背后点光源形成柔和光斑",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "对称关系",
+        "相机边缘锐利"
+      ],
+      "must_avoid": [
+        "光斑遮住相机"
+      ]
+    }
+  },
+  {
+    "id": "54",
+    "dimension": "aesthetic_quality",
+    "prompt": "石阶几何构图保持水平，斜阳阴影引导目光到末级的一盆草",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "台阶明暗层次",
+        "盆草成为视觉落点"
+      ],
+      "must_avoid": [
+        "画面整体歪斜"
+      ]
+    }
+  },
+  {
+    "id": "55",
+    "dimension": "aesthetic_quality",
+    "prompt": "街道夜景从招牌滑向行人，霓虹下保留两种肤色与织物细节",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "人脸与衣纹可辨",
+        "霓虹氛围统一"
+      ],
+      "must_avoid": [
+        "人脸完全过曝"
+      ]
+    }
+  },
+  {
+    "id": "56",
+    "dimension": "aesthetic_quality",
+    "prompt": "近距拍雨珠滑过绿叶，背景不抢主体且高光与叶脉同时清楚",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "叶脉与水珠可辨",
+        "背景克制"
+      ],
+      "must_avoid": [
+        "大面积锐化光晕"
+      ]
+    }
+  },
+  {
+    "id": "57",
+    "dimension": "aesthetic_quality",
+    "prompt": "梅雨天展馆一扇高窗的反射落在磨砂地面，保持低饱和层次",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "反光可辨",
+        "灰阶渐进"
+      ],
+      "must_avoid": [
+        "阴影死黑或天空大面积爆白"
+      ]
+    }
+  },
+  {
+    "id": "58",
+    "dimension": "aesthetic_quality",
+    "prompt": "从画幅边缘推近古董地图，光色变化时细印线条仍清晰",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "印线清晰",
+        "移动中曝光稳定"
+      ],
+      "must_avoid": [
+        "锯齿闪烁"
+      ]
+    }
+  },
+  {
+    "id": "59",
+    "dimension": "aesthetic_quality",
+    "prompt": "夕阳剪影穿过纸雕布景，确保前中后景分开且保留少量暖轮廓",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "至少三层边缘可辨",
+        "暖轮廓自然"
+      ],
+      "must_avoid": [
+        "几层剪影糊成同一块"
+      ]
+    }
+  },
+  {
+    "id": "60",
+    "dimension": "aesthetic_quality",
+    "prompt": "地铁站用等距立柱和负空间突出一把红伞，采用柔和电影颗粒",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "红伞视觉突出",
+        "立柱节奏清楚"
+      ],
+      "must_avoid": [
+        "颗粒掩盖轮廓"
+      ]
+    }
+  },
+  {
+    "id": "61",
+    "dimension": "text_alignment",
+    "prompt": "固定镜头拍至少 4 秒纯色画面，0.5–1.5 秒全屏红色，2.5–3.5 秒全屏蓝色，全片不出现绿色",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "0.5–1.5 秒全屏为红色",
+        "2.5–3.5 秒全屏为蓝色"
+      ],
+      "must_avoid": [
+        "任一采样帧出现占画面 5% 以上的绿色"
+      ]
+    }
+  },
+  {
+    "id": "62",
+    "dimension": "text_alignment",
+    "prompt": "白杯在方形木托盘左上角，红勺在其右边",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "白杯在托盘左上",
+        "红勺在杯右"
+      ],
+      "must_avoid": [
+        "两者左右互换"
+      ]
+    }
+  },
+  {
+    "id": "63",
+    "dimension": "text_alignment",
+    "prompt": "镜头拍打开的纸盒，先掉出蓝珠，再掉出黄珠",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "蓝珠先掉",
+        "黄珠后掉"
+      ],
+      "must_avoid": [
+        "两珠同时掉落"
+      ]
+    }
+  },
+  {
+    "id": "64",
+    "dimension": "text_alignment",
+    "prompt": "黑色标牌上清晰写出 OPEN，背景为木纹",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "字符准确为 OPEN",
+        "木纹背景"
+      ],
+      "must_avoid": [
+        "额外字符"
+      ]
+    }
+  },
+  {
+    "id": "65",
+    "dimension": "text_alignment",
+    "prompt": "浇水壶把水倒进蓝花盆，叶子留在画面上半部",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "水流进入蓝盆",
+        "叶在上半部"
+      ],
+      "must_avoid": [
+        "水流流入地面"
+      ]
+    }
+  },
+  {
+    "id": "66",
+    "dimension": "text_alignment",
+    "prompt": "先俯拍书脊，再切到页角的一枚蓝书签",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "俯拍书脊",
+        "后见蓝书签"
+      ],
+      "must_avoid": [
+        "顺序颠倒"
+      ]
+    }
+  },
+  {
+    "id": "67",
+    "dimension": "text_alignment",
+    "prompt": "灰猫坐窗台，外面下小雪，室内桌上有蒸汽杯",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "灰猫",
+        "窗外雪",
+        "杯蒸汽"
+      ],
+      "must_avoid": [
+        "雪落到室内桌上"
+      ]
+    }
+  },
+  {
+    "id": "68",
+    "dimension": "text_alignment",
+    "prompt": "一辆标有 BUS 的青色车倒进车库，车门始终关着",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "BUS 清晰",
+        "青车倒车入库"
+      ],
+      "must_avoid": [
+        "车门开启"
+      ]
+    }
+  },
+  {
+    "id": "69",
+    "dimension": "text_alignment",
+    "prompt": "两手分别在桌上放一红一黄两个杯子，黄杯先放",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "黄杯先落桌",
+        "红杯后落桌"
+      ],
+      "must_avoid": [
+        "出现第三杯"
+      ]
+    }
+  },
+  {
+    "id": "70",
+    "dimension": "text_alignment",
+    "prompt": "手按白按钮后红灯关掉，半秒后绿灯点亮",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "按键",
+        "红灯熄灭",
+        "绿灯随后亮"
+      ],
+      "must_avoid": [
+        "绿灯先亮"
+      ]
+    }
+  },
+  {
+    "id": "71",
+    "dimension": "text_alignment",
+    "prompt": "前景凳下放蓝球，后景凳上放红球，从左向右推镜",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "蓝球在凳下",
+        "红球在另一凳上",
+        "镜头右移"
+      ],
+      "must_avoid": [
+        "两球交换"
+      ]
+    }
+  },
+  {
+    "id": "72",
+    "dimension": "text_alignment",
+    "prompt": "人物先拉开右侧蓝帘，再从窗台拿起黄色信封并离开",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "开蓝帘",
+        "拿黄信封",
+        "顺序正确"
+      ],
+      "must_avoid": [
+        "从桌上拿信封"
+      ]
+    }
+  },
+  {
+    "id": "73",
+    "dimension": "text_alignment",
+    "prompt": "咖啡写作茶色泡沫上的 27，镜头近看完整数字再拉远",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "泡沫上准确显示 27",
+        "先近后远"
+      ],
+      "must_avoid": [
+        "数字写成 72"
+      ]
+    }
+  },
+  {
+    "id": "74",
+    "dimension": "text_alignment",
+    "prompt": "从灰巷进入室内，穿蓝雨衣的人把红伞挂在右钩，左钩空着",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "蓝衣",
+        "右钩红伞",
+        "左钩保持空"
+      ],
+      "must_avoid": [
+        "雨伞挂左钩"
+      ]
+    }
+  },
+  {
+    "id": "75",
+    "dimension": "text_alignment",
+    "prompt": "小木球沿轨道滚过黄色线后才能碰停靠的蓝球，红球始终在盒内",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "过线后碰蓝球",
+        "红球在盒内"
+      ],
+      "must_avoid": [
+        "先碰后过线"
+      ]
+    }
+  },
+  {
+    "id": "76",
+    "dimension": "text_alignment",
+    "prompt": "俯拍红圆左、黄圆中、蓝圆右，三圆依次点亮并保留已亮状态",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "位置正确",
+        "从左到右亮",
+        "末尾三圆亮"
+      ],
+      "must_avoid": [
+        "任一圆提前熄灭"
+      ]
+    }
+  },
+  {
+    "id": "77",
+    "dimension": "text_alignment",
+    "prompt": "黑板先出现 A，再出现 B，最后只擦掉 A，同时镜头推近",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "A 后 B",
+        "仅擦除 A",
+        "推进"
+      ],
+      "must_avoid": [
+        "额外字符"
+      ]
+    }
+  },
+  {
+    "id": "78",
+    "dimension": "text_alignment",
+    "prompt": "雪夜左边红灯笼先亮，右边蓝灯笼亮后左边熄灭，中央白灯全程灭",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "红亮再蓝亮",
+        "随后红灭",
+        "白灯灭"
+      ],
+      "must_avoid": [
+        "白灯点亮"
+      ]
+    }
+  },
+  {
+    "id": "79",
+    "dimension": "text_alignment",
+    "prompt": "固定机位拍三个格子柜，第二格的绿盒被移到第一格，第三格的黄盒未动",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "绿盒从第二格去第一格",
+        "黄盒保持在第三格"
+      ],
+      "must_avoid": [
+        "盒子颜色交换"
+      ]
+    }
+  },
+  {
+    "id": "80",
+    "dimension": "text_alignment",
+    "prompt": "店员把蓝钥匙交给左侧顾客，把黄钥匙留在桌上，最后门上显示 EXIT",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "左侧顾客得蓝钥匙",
+        "黄钥匙留桌",
+        "EXIT 正确"
+      ],
+      "must_avoid": [
+        "椅子上的人拿黄钥匙"
+      ]
+    }
+  },
+  {
+    "id": "81",
+    "dimension": "multiple_objects",
+    "prompt": "平桌上并排放两只白碗和一只蓝碗，蓝碗位于最右",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "两白一蓝",
+        "蓝碗最右"
+      ],
+      "must_avoid": [
+        "第四只碗"
+      ]
+    }
+  },
+  {
+    "id": "82",
+    "dimension": "multiple_objects",
+    "prompt": "两支短铅笔和两支长铅笔分组排放",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "两长两短"
+      ],
+      "must_avoid": [
+        "第五支笔"
+      ]
+    }
+  },
+  {
+    "id": "83",
+    "dimension": "multiple_objects",
+    "prompt": "白盘内有三个绿色梨，盘外有一只红苹果",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "盘内三梨",
+        "盘外一苹果"
+      ],
+      "must_avoid": [
+        "梨在盘外"
+      ]
+    }
+  },
+  {
+    "id": "84",
+    "dimension": "multiple_objects",
+    "prompt": "一块黑石和一块白石夹着一块透明玻璃",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "共三件",
+        "透明玻璃在中间"
+      ],
+      "must_avoid": [
+        "颜色互换"
+      ]
+    }
+  },
+  {
+    "id": "85",
+    "dimension": "multiple_objects",
+    "prompt": "四个积木从左到右为红黄绿蓝，各为相同大小",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "四块",
+        "顺序与大小匹配"
+      ],
+      "must_avoid": [
+        "额外积木"
+      ]
+    }
+  },
+  {
+    "id": "86",
+    "dimension": "multiple_objects",
+    "prompt": "三个同色气球系在三根分开的旗杆上",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "三个气球",
+        "三根杆一一对应"
+      ],
+      "must_avoid": [
+        "两个气球共用一杆"
+      ]
+    }
+  },
+  {
+    "id": "87",
+    "dimension": "multiple_objects",
+    "prompt": "一支蜡烛夹在左右两本书之间，两个杯子各在一本书后面",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "一烛两书两杯",
+        "一一对应"
+      ],
+      "must_avoid": [
+        "杯子挡住烛芯"
+      ]
+    }
+  },
+  {
+    "id": "88",
+    "dimension": "multiple_objects",
+    "prompt": "三盘点心分别装一枚方饼、两枚圆饼和三枚三角饼",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "三盘",
+        "各饼数量形状对应"
+      ],
+      "must_avoid": [
+        "混盘"
+      ]
+    }
+  },
+  {
+    "id": "89",
+    "dimension": "multiple_objects",
+    "prompt": "两辆不同颜色的玩具车各载两个方块，在交叉路口停下",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "两车",
+        "各载两块"
+      ],
+      "must_avoid": [
+        "四块堆在同车"
+      ]
+    }
+  },
+  {
+    "id": "90",
+    "dimension": "multiple_objects",
+    "prompt": "俯拍棋盘中相邻三格放红白黑各一棋子，第二排只有一蓝子",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "一红一白一黑",
+        "第二排单蓝"
+      ],
+      "must_avoid": [
+        "同格叠子"
+      ]
+    }
+  },
+  {
+    "id": "91",
+    "dimension": "multiple_objects",
+    "prompt": "盒中三把勺分别为黄柄、蓝柄、绿柄，盒边有两把红叉",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "三勺两叉",
+        "柄色相符"
+      ],
+      "must_avoid": [
+        "叉放进盒"
+      ]
+    }
+  },
+  {
+    "id": "92",
+    "dimension": "multiple_objects",
+    "prompt": "四只鸭子分两队从左右游入，中间一块浮木一直可见",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "四鸭各边两只",
+        "一段浮木"
+      ],
+      "must_avoid": [
+        "鸭子互相融合"
+      ]
+    }
+  },
+  {
+    "id": "93",
+    "dimension": "multiple_objects",
+    "prompt": "桌上三只玻璃杯，左杯内两颗蓝球，中杯一颗红球，右杯空",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "三杯",
+        "两蓝一红分配正确",
+        "右杯空"
+      ],
+      "must_avoid": [
+        "球悬在杯外"
+      ]
+    }
+  },
+  {
+    "id": "94",
+    "dimension": "multiple_objects",
+    "prompt": "一张六格托盘留空两格，分别装两个蓝齿轮和两个绿螺母",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "两蓝齿轮两绿螺母",
+        "两空格"
+      ],
+      "must_avoid": [
+        "取放过程中凭空新增零件"
+      ]
+    }
+  },
+  {
+    "id": "95",
+    "dimension": "multiple_objects",
+    "prompt": "穿黄、黑、白三色外套的人分别提红、绿、蓝袋依次并肩走",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "三人三袋",
+        "颜色对应"
+      ],
+      "must_avoid": [
+        "袋子交换归属"
+      ]
+    }
+  },
+  {
+    "id": "96",
+    "dimension": "multiple_objects",
+    "prompt": "三双鞋依次为蓝布、红皮、白运动鞋，每双右脚鞋上有黄扣",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "三双六只",
+        "仅右鞋各一黄扣"
+      ],
+      "must_avoid": [
+        "出现散落的第七只鞋"
+      ]
+    }
+  },
+  {
+    "id": "97",
+    "dimension": "multiple_objects",
+    "prompt": "旋转餐台上两碗各装三颗同色糖，一碗全橙一碗全紫，并保持碗间距离",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "两碗共六颗",
+        "颜色分组"
+      ],
+      "must_avoid": [
+        "旋转导致糖果跳碗"
+      ]
+    }
+  },
+  {
+    "id": "98",
+    "dimension": "multiple_objects",
+    "prompt": "俯拍一白托盘的五个孔，左两孔放方形螺母，右两孔放圆形垫片，中心为空",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "两方两圆",
+        "中央孔空"
+      ],
+      "must_avoid": [
+        "同一孔放两件"
+      ]
+    }
+  },
+  {
+    "id": "99",
+    "dimension": "multiple_objects",
+    "prompt": "两辆玩具卡车分别载两红球与三蓝球，一前一后穿过镜头",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "两车各载对应数量和颜色"
+      ],
+      "must_avoid": [
+        "遮挡后有球复制或丢失"
+      ]
+    }
+  },
+  {
+    "id": "100",
+    "dimension": "multiple_objects",
+    "prompt": "三个纸灯罩分别有一条、两条、三条黑纹，每个底下各放一块相同的白石",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "三灯三石",
+        "黑纹数量各异"
+      ],
+      "must_avoid": [
+        "任一石对应两盏灯"
+      ]
+    }
+  },
+  {
+    "id": "101",
+    "dimension": "multiview_consistency",
+    "prompt": "绕一只带蓝杯耳的白杯从正面拍到背面再回正",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "杯耳方向与绕拍角度相符",
+        "回到同一正面"
+      ],
+      "must_avoid": [
+        "杯耳换边"
+      ]
+    }
+  },
+  {
+    "id": "102",
+    "dimension": "multiview_consistency",
+    "prompt": "从正上方和侧前方拍一个黄色木圆柱",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "两种视角",
+        "同一高度比例与颜色"
+      ],
+      "must_avoid": [
+        "圆柱变成方柱"
+      ]
+    }
+  },
+  {
+    "id": "103",
+    "dimension": "multiview_consistency",
+    "prompt": "从左右两侧拍贴红标签的棕纸盒",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "两侧可区分",
+        "标签固定在一面"
+      ],
+      "must_avoid": [
+        "两个侧面都有标签"
+      ]
+    }
+  },
+  {
+    "id": "104",
+    "dimension": "multiview_consistency",
+    "prompt": "缓慢绕木凳 180 度，显示前后两侧与四条凳腿",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "半圈视角",
+        "正确四腿几何"
+      ],
+      "must_avoid": [
+        "凭空多腿"
+      ]
+    }
+  },
+  {
+    "id": "105",
+    "dimension": "multiview_consistency",
+    "prompt": "一座黑色玩具塔从仰视转到平视，塔尖有红球",
+    "difficulty": "easy",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "同一塔尖",
+        "两种高度视角"
+      ],
+      "must_avoid": [
+        "球变色或滑落"
+      ]
+    }
+  },
+  {
+    "id": "106",
+    "dimension": "multiview_consistency",
+    "prompt": "从地面绕拍鞋架并升到俯视，三层上分别放不同色鞋",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "三层对应颜色",
+        "升镜连贯"
+      ],
+      "must_avoid": [
+        "鞋子换层"
+      ]
+    }
+  },
+  {
+    "id": "107",
+    "dimension": "multiview_consistency",
+    "prompt": "先看一台小车正面蓝灯，再切到车尾看单个红灯",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "蓝前灯和红尾灯对应两面"
+      ],
+      "must_avoid": [
+        "尾灯复制到车头"
+      ]
+    }
+  },
+  {
+    "id": "108",
+    "dimension": "multiview_consistency",
+    "prompt": "先给绿书正封面，再沿书脊移动到背面",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "书脊连接前后面",
+        "厚度一致"
+      ],
+      "must_avoid": [
+        "书脊翻到错误一边"
+      ]
+    }
+  },
+  {
+    "id": "109",
+    "dimension": "multiview_consistency",
+    "prompt": "从上方看浅碟内的深蓝同心环，再倾斜看碟边",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "同心环投影逐步变扁",
+        "碟边连续"
+      ],
+      "must_avoid": [
+        "碟内环数变化"
+      ]
+    }
+  },
+  {
+    "id": "110",
+    "dimension": "multiview_consistency",
+    "prompt": "先侧视单翼模型，再绕到前上方展现其不对称翼尖",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "可定位两种角度",
+        "不对称翼尖保留"
+      ],
+      "must_avoid": [
+        "翼尖左右交换"
+      ]
+    }
+  },
+  {
+    "id": "111",
+    "dimension": "multiview_consistency",
+    "prompt": "小方屋从街道与院内反拍，门在正面且两扇圆窗只在右面",
+    "difficulty": "medium",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "反拍方向正确",
+        "门窗位置一致"
+      ],
+      "must_avoid": [
+        "窗户换墙"
+      ]
+    }
+  },
+  {
+    "id": "112",
+    "dimension": "multiview_consistency",
+    "prompt": "围绕旧电话机演示正面拨号盘、背面接口、侧面手柄钩",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "三个方向出现对应零件"
+      ],
+      "must_avoid": [
+        "拨号盘出现在背面"
+      ]
+    }
+  },
+  {
+    "id": "113",
+    "dimension": "multiview_consistency",
+    "prompt": "双视角拍红桥，沿河拍看到两拱，从桥上拍看到左栏杆三个旗子",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "沿河双拱",
+        "桥上左栏三旗"
+      ],
+      "must_avoid": [
+        "视角变换后多一个拱"
+      ]
+    }
+  },
+  {
+    "id": "114",
+    "dimension": "multiview_consistency",
+    "prompt": "用镜头从有黄钮的工具箱正面下沉到箱底，箱底右侧有凹痕",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "正面黄钮",
+        "同一箱底右侧凹痕"
+      ],
+      "must_avoid": [
+        "凹痕转移到正面"
+      ]
+    }
+  },
+  {
+    "id": "115",
+    "dimension": "multiview_consistency",
+    "prompt": "转动带三色贴纸的立方体展示相邻三面，红绿共边，蓝贴与红贴也共边",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "三面相邻",
+        "贴纸固定"
+      ],
+      "must_avoid": [
+        "同一贴纸跨面滑动"
+      ]
+    }
+  },
+  {
+    "id": "116",
+    "dimension": "multiview_consistency",
+    "prompt": "一辆两座模型车从正上方降到尾部，再绕回正上方，左座黄靠垫保持可认",
+    "difficulty": "hard",
+    "public": true,
+    "checkpoints": {
+      "must_include": [
+        "顶视尾视顶视",
+        "黄垫始终同座"
+      ],
+      "must_avoid": [
+        "返顶视时靠垫换座"
+      ]
+    }
+  },
+  {
+    "id": "117",
+    "dimension": "multiview_consistency",
+    "prompt": "前后镜头拍带蓝围巾的人绕长椅，椅背右端有一处白漆剥落",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "两个机位可区分",
+        "白斑位置连续"
+      ],
+      "must_avoid": [
+        "白斑随镜头移到另一端"
+      ]
+    }
+  },
+  {
+    "id": "118",
+    "dimension": "multiview_consistency",
+    "prompt": "旋转展示有三扇不同大小门的微缩仓库，屋顶天窗与中央门对齐",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "三门关系",
+        "天窗始终对应中央门"
+      ],
+      "must_avoid": [
+        "屋顶跟着地面分离"
+      ]
+    }
+  },
+  {
+    "id": "119",
+    "dimension": "multiview_consistency",
+    "prompt": "两个镜头从走廊两端顺序呈现同一红门和相邻两盏高低不同的灯",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "两端视角相反",
+        "相对位置一致"
+      ],
+      "must_avoid": [
+        "门与灯的物理位置交换"
+      ]
+    }
+  },
+  {
+    "id": "120",
+    "dimension": "multiview_consistency",
+    "prompt": "绕拍一只手工陶壶完整一周，裂纹自嘴左侧向下延伸，回正后仍贴合原位置",
+    "difficulty": "hard",
+    "public": false,
+    "checkpoints": {
+      "must_include": [
+        "完整一周",
+        "同一裂纹跨可见角度连续"
+      ],
+      "must_avoid": [
+        "裂纹绕过壶背或凭空新增"
+      ]
+    }
+  }
+]
