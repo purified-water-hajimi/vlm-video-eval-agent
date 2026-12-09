@@ -78,6 +78,10 @@ class Workspace:
             return self.root / "challenge-cartoon" / (ident.removeprefix("challenge-") + ".json")
         return self.root / ident / "result.json"
 
+    def load_result(self, ident):
+        with self.lock:
+            return load_run(self.result_path(ident))
+
     def clip_path(self, row):
         video = Path(row["video"]).resolve()
         if (not video.is_relative_to(self.root) or video.suffix != ".mp4" or not video.is_file()
@@ -86,7 +90,7 @@ class Workspace:
         return video
 
     def review_subject(self, ident, case_id):
-        run = load_run(self.result_path(ident))
+        run = self.load_result(ident)
         row = next((row for row in run["rows"] if row["case"]["case_id"] == case_id), None)
         if row is None:
             raise FileNotFoundError("评测中没有这个用例")
@@ -197,7 +201,9 @@ class Workspace:
             with TemporaryDirectory(prefix=".result-", dir=folder) as scratch:
                 draft = Path(scratch) / "result.json"
                 write_json(draft, result)
-                draft.replace(result_path)
+                # Windows can reject replacing a file while a result reader has it open.
+                with self.lock:
+                    draft.replace(result_path)
 
         def run():
             rows = []
@@ -296,7 +302,7 @@ class Workspace:
         history = []
         for ident in sorted(ids, key=lambda v: self.result_path(v).stat().st_mtime, reverse=True):
             try:
-                result = load_run(self.result_path(ident))
+                result = self.load_result(ident)
             except (OSError, ValueError, KeyError):
                 continue
             history.append({"id": ident, "label": result["generator"], "judge": result["judge"],
@@ -408,7 +414,7 @@ class Handler(BaseHTTPRequestHandler):
             match = re.fullmatch(f"/api/runs/({RUN_ID})(?:/(report|video/{MEDIA_ID}))?", path)
             if match:
                 ident, action = match.groups()
-                run = load_run(space.result_path(ident))
+                run = space.load_result(ident)
                 if action == "report":
                     def human_checks(row):
                         try:
@@ -438,8 +444,7 @@ class Handler(BaseHTTPRequestHandler):
                 ids = [query.get(key, [""])[0] for key in ("baseline", "candidate")]
                 if not all(re.fullmatch(RUN_ID, ident) for ident in ids):
                     raise ValueError("请选择两条已完成的评测")
-                lines, count = compare(*(load_run(space.result_path(ident)) for ident in ids),
-                                       min_drop=1)
+                lines, count = compare(*(space.load_result(ident) for ident in ids), min_drop=1)
                 return self.send_json({"report": "\n".join(lines), "count": count})
             self.send_json({"error": "找不到页面"}, 404)
         except (BrokenPipeError, ConnectionResetError, socket.timeout):
