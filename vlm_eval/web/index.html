@@ -105,6 +105,7 @@
         <label>视频来源<select id="video-source">
           <option value="local">本地生成章鱼样片</option>
           <option value="wan">万相 · 按用例生成视频</option>
+          <option value="custom">自己的模型 · 自动生成视频</option>
           <option value="upload">上传已有 MP4</option>
         </select></label>
         <p class="field-note" id="local-video-hint">直接渲染「月球邮局的章鱼」卡通短片，可用内置音画测量立即评测。</p>
@@ -119,8 +120,16 @@
           <label>服务域名<input id="wan-url" maxlength="250" placeholder="https://dashscope.aliyuncs.com" spellcheck="false"></label>
           <label>万相 API Key<input id="wan-key" type="password" autocomplete="new-password" placeholder="也可使用服务环境里的 DASHSCOPE_API_KEY"></label>
           <label>时长（秒）<input id="wan-duration" type="number" min="2" max="15" value="5" required></label>
-          <p class="field-note" id="wan-request-count"></p>
-          <div id="wan-case-list" class="case-picker" aria-label="选择要生成视频的用例"></div>
+        </fieldset>
+        <fieldset id="custom-video-options" class="stack" hidden disabled><legend>自己的视频生成服务</legend>
+          <label>生成接口 URL<input id="custom-video-url" type="url" required maxlength="8192" placeholder="http://127.0.0.1:8090/generate" spellcheck="false"></label>
+          <label>生成 API Key（可选）<input id="custom-video-key" type="password" autocomplete="new-password"></label>
+          <label>跨域下载来源（可选）<input id="custom-download-origin" type="url" maxlength="250" placeholder="https://media.example.com" spellcheck="false"></label>
+          <p class="field-note">接口接收模型 ID 和提示词，可返回 MP4、视频 URL 或异步任务地址。</p>
+        </fieldset>
+        <fieldset id="generation-cases" hidden><legend>选择要生成的用例</legend>
+          <p class="field-note" id="generation-count"></p>
+          <div id="generation-case-list" class="case-picker"></div>
         </fieldset>
         <label class="upload" id="upload-option" hidden>选择 MP4 文件<input id="videos" type="file" accept=".mp4,video/mp4" multiple><small>文件名用 case_id.mp4，可只上传本次要评测的用例。</small></label>
         <label class="tick" id="auto-score-option"><input id="auto-score" type="checkbox" checked>生成后自动评分</label>

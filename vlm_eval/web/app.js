@@ -663,10 +663,10 @@ function updateCases(cases, source = "built-in") {
     node.append(el("b", item.case_id), el("span", item.prompt), el("p", item.check));
     return node;
   }));
-  const selected = new Set(selectedWanCases().map((item) => item.case_id));
+  const selected = new Set(selectedGenerationCases().map((item) => item.case_id));
   const choices = cases.slice(0, 24);
   const keepSelection = choices.some((item) => selected.has(item.case_id));
-  $("wan-case-list").replaceChildren(...choices.map((item, index) => {
+  $("generation-case-list").replaceChildren(...choices.map((item, index) => {
     const label = el("label", null, "tick");
     const input = el("input");
     input.type = "checkbox";
@@ -693,8 +693,8 @@ function matchedFiles() {
   return state.cases.filter((item) => files.has(item.case_id)).map((item) => [item, files.get(item.case_id)]);
 }
 
-function selectedWanCases() {
-  const ids = new Set([...$("wan-case-list").querySelectorAll("input:checked")].map((input) => input.value));
+function selectedGenerationCases() {
+  const ids = new Set([...$("generation-case-list").querySelectorAll("input:checked")].map((input) => input.value));
   return state.cases.filter((item) => ids.has(item.case_id));
 }
 
@@ -702,21 +702,26 @@ function updateVideoOptions() {
   const mode = $("video-source").value;
   const local = mode === "local";
   const upload = mode === "upload";
+  const custom = mode === "custom";
   const autoScore = $("auto-score").checked;
   $("local-video-hint").hidden = !local;
-  $("generator-version").hidden = !upload;
-  $("generator").required = upload;
+  $("generator-version").hidden = !(upload || custom);
+  $("generator").required = upload || custom;
+  $("generator").placeholder = custom ? "填写服务接受的模型 ID" : "例如 generator-v2";
   $("upload-option").hidden = !upload;
   $("category-option").hidden = local;
   $("case-options").hidden = local;
   $("wan-options").hidden = $("wan-options").disabled = mode !== "wan";
+  $("custom-video-options").hidden = $("custom-video-options").disabled = !custom;
+  $("generation-cases").hidden = local || upload;
   $("auto-score-option").hidden = upload;
   $("question-options").hidden = local || (!upload && !autoScore);
   $("question-models").hidden = !$("question-mode").checked;
   $("selected-model-label").textContent = local ? "月球邮局 · 卡通风" :
     (state.model && !state.model.key_required ? "裁判 · " + state.model.model : "尚未连接裁判模型");
   $("start-run").textContent = upload ? "开始评分" : autoScore ? "生成 MP4 并评分" : "生成 MP4";
-  $("wan-request-count").textContent = "已选 " + selectedWanCases().length + " 条用例。万相按视频生成计费。";
+  $("generation-count").textContent = "已选 " + selectedGenerationCases().length + " 条用例。" +
+    (mode === "wan" ? "万相按视频生成计费。" : "");
 }
 
 function updateUploads() {
@@ -859,7 +864,7 @@ $("video-source").addEventListener("change", async () => {
 });
 $("auto-score").addEventListener("change", updateVideoOptions);
 $("question-mode").addEventListener("change", updateVideoOptions);
-$("wan-case-list").addEventListener("change", updateVideoOptions);
+$("generation-case-list").addEventListener("change", updateVideoOptions);
 $("generate").addEventListener("click", async () => {
   const topic = $("topic").value.trim();
   if (!topic) { $("topic").focus(); return; }
@@ -879,14 +884,15 @@ $("run-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const source = $("video-source").value;
   const autoScore = $("auto-score").checked;
-  const cases = source === "wan" ? selectedWanCases() : [];
+  const external = source === "wan" || source === "custom";
+  const cases = external ? selectedGenerationCases() : [];
   const matched = source === "upload" ? matchedFiles() : [];
-  if (source === "wan" && !cases.length) { $("run-feedback").textContent = "请选择至少一条用例。"; return; }
+  if (external && !cases.length) { $("run-feedback").textContent = "请选择至少一条用例。"; return; }
   if (source === "upload" && !matched.length) {
     $("run-feedback").textContent = "请上传至少一个文件名与用例匹配的 MP4。";
     return;
   }
-  if ((source === "upload" || (source === "wan" && autoScore)) && needJudge()) return;
+  if ((source === "upload" || (external && autoScore)) && needJudge()) return;
   $("start-run").disabled = true;
   $("generate").disabled = true;
   try {
@@ -907,11 +913,18 @@ $("run-form").addEventListener("submit", async (event) => {
       state.watched = id;
       notice("评测已开始…");
     } else {
-      const videoSettings = source === "wan" ? { base_url: $("wan-url").value.trim(),
-        api_key: $("wan-key").value.trim(), duration: Number($("wan-duration").value) } : undefined;
-      const { id } = await api("/api/generate-videos", "POST", { source, cases, category,
+      let videoSettings;
+      if (source === "wan") {
+        videoSettings = { base_url: $("wan-url").value.trim(), api_key: $("wan-key").value.trim(),
+          duration: Number($("wan-duration").value) };
+      } else if (source === "custom") {
+        videoSettings = { url: $("custom-video-url").value.trim(), api_key: $("custom-video-key").value.trim(),
+          download_origin: $("custom-download-origin").value.trim() };
+      }
+      const { id } = await api("/api/generate-videos", "POST", { source, cases, category, generator: $("generator").value,
         video_settings: videoSettings, auto_score: autoScore, model: state.model, question_pipeline: questionPipeline });
       $("wan-key").value = "";
+      $("custom-video-key").value = "";
       state.watched = id;
       notice("正在生成 MP4…");
     }

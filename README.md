@@ -45,6 +45,24 @@ VLM 容易依靠静态画面猜测时间顺序。运动与物理判据应引用�
 
 本地渲染依赖 `python -m pip install Pillow` 和 PATH 上的 `ffmpeg`、`ffprobe`。万相使用异步任务，每条用例单独提交并保存任务 ID，完成后将成片保存为 `runs/workspace/<评测ID>/videos/<case_id>.mp4`。生成会按万相的服务规则计费。北京账号可用默认域名，其他区域请填写该 API Key 对应的服务域名。 [万相文生视频 API](https://help.aliyun.com/en/model-studio/legacy-wan-text-to-video-api-reference) · [ComfyUI 万相节点](https://github.com/Comfy-Org/ComfyUI/blob/master/comfy_api_nodes/nodes_wan.py)
 
+### 自动调用自己的视频模型
+
+在「新建评测 → 视频来源」选「自己的模型 · 自动生成视频」。填写生成器的模型 ID、完整生成接口 URL 和可选 API Key，勾选用例后运行。工作台负责提交、轮询、下载、校验和落盘，勾选「生成后自动评分」会继续调用已连接的裁判。已生成的文件保留在评测记录中。
+
+自定义入口使用下面的 HTTP 约定。已有推理服务可以暴露同样的入口，服务端收到 `prompt` 后用自己的模型出片。工作台向所填 URL 发送 JSON `POST`，可选密钥放在 `Authorization: Bearer …` 请求头。
+
+```json
+{"case_id":"moon-post-octopus","model":"my-video-model","prompt":"一段固定镜头的章鱼盖章视频"}
+```
+
+| 模式 | 生成服务返回 |
+| --- | --- |
+| 同步返回视频 | `200` 和 `Content-Type: video/mp4`，正文为 MP4 字节。 |
+| 同步返回地址 | `200` JSON `{"video_url":"/files/clip.mp4"}`。 |
+| 异步生成 | `202` 的 `Location` 请求头或 JSON `{"task_id":"x123","status_url":"/jobs/x123"}`。被查询时可返回 `{"status":"running"}`，完成后返回 `{"status":"succeeded","video_url":"/files/clip.mp4"}` 或直接返回 MP4。失败返回 `{"status":"failed"}`。 |
+
+任务状态地址与生成接口同源。视频放在另一域名时，在表单明确填写「跨域下载来源」，下载请求不附带生成 API Key。本机环回接口可以用 HTTP，远程接口使用 HTTPS。生成的视频按 `case_id.mp4` 保存，适用工作台的 60 秒和 12 MiB 上限。 [HTTP 202 的任务查询方式](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/202)
+
 | API 协议 | 发送内容 | 音画同步 |
 | --- | --- | --- |
 | Gemini 视频 | 原始 MP4 | 模型必须支持音视频输入 |
